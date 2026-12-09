@@ -28,8 +28,9 @@ domain modules, Apache Spark being the first.
 | Two modules: core (domain-agnostic conversion) and spark (Spark-bound stages) | §3 |
 | spark is built for Scala 2.13 only; core is cross-built over 2.13 and 3.9 | §3 |
 | Spark stages work on `DataFrame`, not on a typed `Dataset[T]` | §3 |
-| The tag selects the builder; a tag is the FQN of a stage class or an alias for one (being reworked: tags from `xi.stages`, §9) | §5 |
-| Each domain module brings its own alias table; core only consults the tables it is given (being reworked with it, §9) | §5 |
+| The tag selects the builder; a tag is a name, looked up in one table of names, and never an FQN | §5 |
+| A name's FQN is resolved lazily: only the tags a pipeline uses, each once | §6 |
+| Each domain module brings its own table of names; how it reaches the one table, in code or as a Psi resource, is open (§9) | §5 |
 | Builders only, for now: a builder takes the input type and the stage's cfg `Node`, checks that its stage can be built on that input, and returns the stage with its output type; a tag never names a constructor | §6, §7 |
 | A builder is any object that is a `StageBuilder`; by convention the stage's companion, in the same module, which parses its own parameters | §6 |
 | core finds the builder by reflection from the FQN, and uses reflection for nothing else | §6 |
@@ -43,7 +44,7 @@ domain modules, Apache Spark being the first.
   carrying types at runtime and accumulating errors. It knows nothing about Spark or any other domain.
   Cross-built over 2.13 and 3.9.
 - **spark** (`xi-spark`) — simple stages bound to Apache Spark, each with its builder next to it, plus the
-  table of aliases for this domain. Depends on core; Spark itself is `Provided`.
+  names of this domain's stages (§5). Depends on core; Spark itself is `Provided`.
 
 **spark is built for Scala 2.13 only**, because Spark publishes no Scala 3 build. It is not going to be
 reached from Scala 3 through `CrossVersion.for3Use2_13` either: `DataFrame` operations would work that way,
@@ -125,9 +126,13 @@ this (§10, session 2): the three spellings the first draft carved out of map st
 key holding the tag, a single-key map, a bare scalar — and their errors, `AmbiguousMap` and
 `NonScalarTag`.
 
-A tag is either **the FQN of a stage class** or **an alias** for one. Aliases depend on the domain the
-pipeline is written for, so each domain module brings its own table (spark has one for its stages); core
-only knows how to consult the tables it is given and expand an alias into an FQN.
+**A tag is a name, never an FQN.** It is looked up in one table that maps names to the FQNs of builders —
+`xi.stages` (§9), and whatever else that table turns out to be assembled from — and a tag missing from it
+is an `XiError` saying so, not a class not found. There is one namespace and one lookup, at every level of
+nesting. Names depend on the domain the pipeline is written for, so each domain module brings its own
+(spark has them for its stages); two domains that both define `filter` are told apart in the table, once,
+under names of the author's choosing, not at every use. A tag follows Psi's key rule, so a name never needs
+backticks, as an FQN with its dots would have.
 
 ## 6. Builders and their lookup
 
@@ -153,6 +158,13 @@ right:
    one passed in explicitly — not `getClass.getClassLoader`.
 3. **A precise error.** A stage class without a companion object has no `<FQN>$`, and the error has to say
    that the class has no builder, not that the class was not found.
+
+**Resolved lazily.** Only the names a pipeline actually uses are resolved to builders, each once however
+often it occurs, and an entry of the table that no tag uses is never loaded. A domain's table will name more
+stages than any one application runs, and it may name classes that are not on this classpath — an optional
+dependency, or spark on 3.9, where the module is empty — so resolving every entry up front would let an
+unused entry break every pipeline. What is given up: a typo in the FQN of an unused entry goes unnoticed.
+Checking that an entry has the shape of an FQN, without touching the class, still catches most of it early.
 
 **The builder reads `Node`, for now.** A builder gets the stage's cfg as a cfg `Node` and reads it itself.
 Decoding into case classes, à la circe, comes later, as a layer over this one — a builder for a `T` made
@@ -263,22 +275,23 @@ xi {
 }
 ```
 
+- **A tag in `pipeline` is a name from one table, never an FQN** (session 4, §5). The table is `stages`,
+  and possibly more, assembled as the last question below settles; either way one namespace and one lookup.
+
 Open:
 
-- **Tags in `pipeline` only from `stages`**, no FQN as a tag. Proposed: one lookup, an unknown tag
-  reported as missing from `stages` rather than as a class not found, and no backticks in Psi tags.
 - **A later source redefining a tag in `stages`**: a feature, swapping an implementation, or something to
   warn about, since it changes what a pipeline runs without a trace.
 - **Unknown fields in `xi`**, such as a misspelt `pipline`: an error — proposed — or ignored.
 - **Where presets live.** Outside `xi`, as `presets` above, which xi never reads; or a field of `xi`
   such as `xi.presets`, which only Psi reads, and which unknown fields being an error would have to allow.
-- **Where the domain modules' tables go.** §5 has each domain module bring an alias table in code. With
-  `stages` in the config, spark could ship a Psi resource with its `xi.stages { … }` instead, included with
-  `#include(…)`: one mechanism for aliases rather than two, and all of it in config.
-
-They are not independent, and the first is the one to take first: with tags in `pipeline` only from
-`stages`, the backticks of FQN tags in Psi (below) never arise, and the alias table (below) becomes the
-question of where the domain modules' `stages` entries go, the last one above.
+- **What the one table is assembled from.** `xi.stages` alone, with each domain module — core included,
+  for `identity`, the cycles and the operators — shipping a Psi resource with its `xi.stages { … }`, included
+  with `#include(…)`: one mechanism, all of it in config, but an application that forgets the include gets
+  "no tag `identity`". Or `xi.stages` over tables the domain modules bring in code: nothing to include, but
+  two mechanisms, and a collision between two code tables has to be settled somewhere other than the
+  config. Session 4 narrowed this from "where the alias tables go": whichever it is, the names land in one
+  namespace.
 
 ### Other questions
 
@@ -298,12 +311,9 @@ question of where the domain modules' `stages` entries go, the last one above.
   izumi's taking-apart (`typeArgs`, `combine`), which `reflect` does not expose. So the question is no
   longer which of the two, but how a type that compares correctly at every depth and can be taken apart is
   had: `reflect` growing both, or something else.
-- **The `StageBuilder` signature**: the error type parameter `E`, how a builder receives what it needs to
-  build nested pipelines (core's decoder, the alias tables), and whether the alias tables are passed in or
-  discovered.
-- **The alias table**: its format and how a domain module hands it to core.
-- **FQN tags in Psi** need backticks — ``@`h8io.xi.spark.Filter` `` — because a dot does not fit
-  `Id.SafeKeyPattern`. Aliases make that rare; whether anything more is needed is open.
+- **The `StageBuilder` signature**: the error type parameter `E`, and how a builder receives what it needs
+  to build nested pipelines. With one table of names (session 4) the table need not reach a builder on its
+  own: a decoder of pipelines that already holds it is enough, which leaves the decoder's shape open.
 
 ## 10. Decision log
 
@@ -414,3 +424,22 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
 - **`XiError` instead of cfg's `NodeError`.** An error of xi can be about several nodes — a mismatch of
   types between two stages — or about one that is absent, a missing field, so an `XiError` carries any
   number of `Location`s, none included.
+
+### Session 4 — 2026-12-09
+
+- **A tag is a name from one table, never an FQN.** Taken first of the open questions of the format, since
+  the others depend on it. Gained: one lookup, an unknown tag reported as missing from the table rather
+  than as a class not found or a class without a companion; reflection reached only through the table's
+  values, in one place; a collision of two domains' names settled once, in the table; and no backticks,
+  which a tag with the dots of an FQN needs in Psi. This closes the question of FQN tags in Psi. Cost: one
+  line in `stages` for a stage nobody has named, which matters for trying things out and hardly for
+  writing pipelines.
+- **"Only from `stages`" was too narrow as proposed.** Read literally it made `@identity` need an entry of
+  its own, or every application include core's table. So what is settled is one table and one namespace;
+  what the table is assembled from stays open and replaces the question of where the domain modules'
+  alias tables go (§9).
+- **Lazy resolution.** Only the tags a pipeline uses are resolved, each once (§6). Rejected: resolving every
+  entry of the table up front, which reports a bad FQN even when unused, but lets a domain's table naming a
+  class absent from the classpath — an optional dependency, spark on 3.9 — break every pipeline.
+- **Builders need not receive the table**, only a decoder of pipelines that holds it; noted under the
+  `StageBuilder` signature (§9), not decided.
