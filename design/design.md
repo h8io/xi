@@ -1,9 +1,8 @@
 # xi — design notes
 
-Working document for xi: how cfg configuration becomes stages pipelines. **Status:** almost nothing of
-this is implemented. `StageBuilder` and `StageSpec` (§7) exist as drafts; the rest of the first draft
-(`Tagged`, built on cfg-schema) was removed when cfg 0.4.x dropped cfg-schema, and the design is being
-written again against the new cfg.
+Working document for xi: how cfg configuration becomes stages pipelines. **Status:** core's pipeline decoder is
+implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — and nothing else: no builders of
+core's own stages, no `reference.psi`, no spark stages yet.
 
 §2 lists what is settled, §9 what is still open, and §10 logs how each decision was reached, so that a later
 session does not reopen a question that was already argued through. Add to §10 rather than silently editing
@@ -39,6 +38,8 @@ domain modules, Apache Spark being the first.
 | Types are carried at runtime; a builder returns the stage together with the witness of its output type | §7 |
 | Runtime types are `h8io.reflect` 0.2.2: `Type` compares as the compiler does at every depth, `Kind1`–`Kind3` build and take apart; not izumi | §7 |
 | Errors are accumulated, not thrown; xi's own `XiError`, carrying as many `Location`s as the error has, none included | §8 |
+| Errors accumulate in cats' `ValidatedNec[XiError, _]` | §8 |
+| `StageBuilder` has no type parameter: the input type and the allowed error type are both passed in; nested pipelines through `Pipelines` | §7 |
 | An error about a tag points at the tag's own location, cfg 0.8.0's `Tag`; tags are compared by name | §8 |
 
 ## 3. Modules
@@ -170,7 +171,7 @@ cfg of that one stage, checks that its stage can be built on that input, and if 
 stage with its output type. Other ways — a factory method, say — may be added later; none is designed now.
 
 **A builder is any object that is a `StageBuilder`.** By convention it is the stage's companion, in the
-same module as the stage: `object Filter extends StageBuilder[...]` next to `class Filter`, so the FQN of
+same module as the stage: `object Filter extends StageBuilder` next to `class Filter`, so the FQN of
 the stage and of its builder are one string. But nothing requires it: a builder in core for stages without
 parameters, named in `stages` by its own FQN, serves as well. It parses its own parameters from the config
 node. **core finds it by reflection**, from the FQN: it loads the class of the object (`<FQN>$`) and takes
@@ -180,7 +181,7 @@ right:
 
 1. **Check before initializing.** The tag comes from config, which is effectively outside input, and
    `Class.forName(name)` with initialization runs the static initializer of whatever class it names. Load
-   with `initialize = false`, check `classOf[StageBuilder[?]].isAssignableFrom(cls)`, and only then read
+   with `initialize = false`, check `classOf[StageBuilder].isAssignableFrom(cls)`, and only then read
    `MODULE$`. A class that fails the check is an `XiError` on the tag's node, not an exception.
 2. **The right classloader.** Under Spark, user jars (`--jars`, `spark.jars`) are loaded by a classloader of
    their own, which the one that loaded xi-core cannot see into. Use the thread's context classloader, or
@@ -201,16 +202,28 @@ from a decoder of `Node` into `T` — so that it adds to the `Node` builder rath
 
 ## 7. Runtime types
 
-Types are carried at runtime, because the pipeline shape is only known once the config is read. The two
-drafts that exist in code — an illustration of the idea, not a signature to follow to the letter (it
-returns `NodeError`, where §8 now has `XiError`):
+Types are carried at runtime, because the pipeline shape is only known once the config is read. As
+implemented (session 5):
 
 ```scala
-trait StageBuilder[E] {
-  def apply[I](cfg: Node, in: Type[I]): Validated[NodeError, StageSpec[I, ?, E]]
+trait StageBuilder {
+  def apply[I, E](cfg: Node.Some, in: Type[I], err: Type[E], pipelines: Pipelines)
+      : ValidatedNec[XiError, StageSpec[I, ?, E]]
+}
+trait Pipelines {
+  def apply[I, E](node: Node, in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
 }
 final case class StageSpec[-I, O, +E](out: Type[O], stage: Stage[I, O, E])
 ```
+
+**The error type is passed in, like the input type**, and `StageBuilder` has no type parameter. A builder is
+found by reflection, where a `StageBuilder[E]` would be erased to `StageBuilder` and taking it as the
+pipeline's `E` would be an unchecked cast; and a builder that nests, `And` or `Loop`, has no `E` of its own,
+its stage raising whatever its branches do. So each builder is told what the pipeline allows and checks it.
+`StageBuilder.Raising[R]` does that for a stage that raises one fixed `R`: it checks `R <:< err` and casts
+next to the check, and its subclass only writes `build`. `cfg` is the node that carries the stage's tag,
+handed over whole; `pipelines` builds the pipelines the stage takes, with the one table of tags the
+pipeline was built with, so the table never reaches a builder on its own.
 
 **`StageSpec` is the builder's result**: the stage it built, plus the witness of that stage's output type.
 It exists because of erasure. A stage assembled from config is abstract — the return type is
@@ -219,9 +232,17 @@ so nothing static remains of it. Pairing `out: Type[O]` with `stage: Stage[I, O,
 keeps the erased `O` recoverable and keeps the witness from drifting away from the stage it describes.
 
 That is what makes a chain fold: each element's `StageSpec.out` becomes the next element's `in`, and the
-stages compose with `Stage.~>`. At that seam the compiler cannot help — the two `?`s are unrelated to it —
-so the `Type` comparison is what stands in for the typecheck, and whatever cast joins the two stages is
-sound only because that comparison passed. Keep the check and the cast next to each other.
+stages compose with `Stage.~>`. **No cast is needed at that seam.** The next stage is built on exactly the
+type the previous one reported, and taking the `StageSpec[I, ?, E]` as a method's type parameter,
+`StageSpec[I, O, E]`, lets the compiler check `first.stage ~> second.stage` itself. A comparison of types is
+needed inside the builders that require a relation between types — `Loop`, whose inner stage must be an
+endo; `Unlift`, whose input must be an `Option` — and where one of those casts, the check and the cast stay
+next to each other.
+
+**A chain resolves every tag first, then builds in order.** Every untagged stage, unknown tag and entry that
+leads to no builder in the chain is reported at once; but a stage that fails to build leaves the next one's
+input unknown, so the building stops there, and the mistakes of the stages after it, and of the pipelines
+they take, wait for the next run.
 
 The same `StageSpec` comes back from a nested pipeline: a builder for `And` decodes its two branches, gets
 a `StageSpec` for each, and derives its own output type from theirs.
@@ -281,9 +302,13 @@ Errors are accumulated rather than thrown, so that a bad config reports every pr
 `Location` at once. **The error is xi's own `XiError`, not cfg's `NodeError`**, because an error of xi is
 not always about one node: a mismatch of types at the seam of two stages is about the output of one and the
 input of the next, and a missing field such as `pipeline` is about a node that is not there, so only its
-parent can be pointed at. An `XiError` carries as many `Location`s as its error has, none included. The
-draft `StageBuilder` returns `Validated[NodeError, _]`, which used to be cfg-schema's `CfgValue`; what
-accumulates the errors is decided during implementation (§9).
+parent can be pointed at. An `XiError` carries as many `Location`s as its error has, none included.
+**Errors accumulate in cats' `ValidatedNec[XiError, _]`**, cats-core a direct dependency of core (session 5).
+`XiError` is sealed; a builder's own complaints, about its cfg or its input, are `XiError.Invalid`.
+
+The build reports as much as it can in one run: a field of `xi` too many, a stray tag, every bad entry of
+`xi.stages` (used or not, its shape only) and the pipeline's own mistakes all together — the pipeline's
+only once the table is well-formed, since its tags are looked up there.
 
 **An error about a tag points at the tag**, not at the node it is written on: a tag missing from
 `xi.stages` is reported where `@fliter` is written. The two differ more often than they seem. After a merge
@@ -354,18 +379,10 @@ Open:
 
 ### Other questions
 
-- **What accumulates errors.** cfg-schema gave `CfgValue`, an alias of cats' `Validated`; cfg 0.4.x has
-  neither. cats-core is still on the classpath, but only transitively, through the `io.h8 %% stages`
-  umbrella artifact and its `stages-cats`. Options: depend on cats-core directly, or a small accumulating
-  type of xi's own. Not to be settled in advance: decided during implementation, by what the builders
-  turn out to need.
 - **A `Type` in a stage's closure.** `h8io.reflect.Type` is not `Serializable` (§7). Builders use it on the
   driver, and nothing yet puts it in a stage; if a stage ever needs its type when it runs, the `Type` has to
   be serializable or kept out of what Spark ships. Settled when `StageSpec` and the spark stages are written,
   together with reflect.
-- **The `StageBuilder` signature**: the error type parameter `E`, and how a builder receives what it needs
-  to build nested pipelines. With one table of names (session 4) the table need not reach a builder on its
-  own: a decoder of pipelines that already holds it is enough, which leaves the decoder's shape open.
 
 ## 10. Decision log
 
@@ -535,3 +552,27 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
 - **How `xi.stages` merges is left to Psi.** A later source redefining a tag, and two modules' references
   naming one tag in an order the class path does not fix, are both merges done before xi sees the tree, and
   the tree keeps no trace of them. xi does nothing about either; whether Psi should is Psi's question.
+
+### Session 5 — 2026-12-09
+
+The pipeline decoder of core, written: `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError`.
+
+- **Errors accumulate in cats' `ValidatedNec`.** Rejected: a small type of xi's own — more code to write and
+  cover, for no gain over what was on the classpath already.
+- **`StageBuilder` has no type parameter; `E` is passed to `apply` as a `Type`, like the input.** Proposed
+  first: `StageBuilder[E]` declaring `error: Type[E]`, checked against the pipeline's. It breaks for builders
+  that nest — `And` has no `E` of its own, its branches decide it — and `Identity` has none. With `E` passed
+  in, the object found by reflection is a plain `StageBuilder`, no unchecked cast; a builder of a fixed
+  error type extends `StageBuilder.Raising[R]`, which checks and casts in one place.
+- **A builder gets `Pipelines`**, which holds the table, not the table itself.
+- **No cast at the seam of a chain**: the compiler checks it, the next stage being built on the type the
+  previous one reported (§7). §7's "keep the check and the cast together" stays for the builders that cast.
+- **Tags are resolved for the whole chain before building it**, and building stops at the first stage that
+  fails, its output type being unknown (§7).
+- **The checks of `xi` run alongside the pipeline**: a misspelt `pipline` is reported with the missing
+  `pipeline` it causes, not alone.
+- **A tag on `xi`, on `stages` or on an entry is an error**, `StrayTag`, at the tag: strict like unknown
+  fields. A tagged sequence is a stage whose cfg is the sequence, not a chain.
+- **Builders are top-level objects.** `Class.forName` takes binary names, so a builder nested in an object
+  (`a.Outer.Inner`, binary `a.Outer$Inner$`) is not found by its FQN; reported as not on the class path.
+- **Tests load real Psi configs** (cfg-psi, test scope), not mocked nodes, so tag locations are real.

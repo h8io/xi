@@ -84,7 +84,7 @@ libraryDependencies ++= TestBundle % Test
 
 val core = (project in file("core")).settings(
   name := "xi-core",
-  libraryDependencies ++= H8IO
+  libraryDependencies ++= H8IO ++ Cats ++ CfgPsi % Test
 )
 
 // Spark publishes no Scala 3 build. spark still lists 3.9 in its crossScalaVersions, because `+` runs a task on the
