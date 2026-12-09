@@ -443,3 +443,8 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   class absent from the classpath — an optional dependency, spark on 3.9 — break every pipeline.
 - **Builders need not receive the table**, only a decoder of pipelines that holds it; noted under the
   `StageBuilder` signature (§9), not decided.
+- **The table stays at `xi.stages`**, flat. Considered: `xi.meta.stages`, setting what the pipeline is read
+  with apart from `pipeline` itself. Not now: `stages` would be all of `meta`, and an extra level that
+  groups nothing; presets under it would cost `$xi.meta.presets.strict*` at every use. If something else of
+  the kind appears, `meta` is made then and `stages` moved into it — cheap before a release, a breaking change
+  to configs and domain resources after one.
