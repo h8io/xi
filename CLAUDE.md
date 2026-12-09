@@ -19,9 +19,9 @@ coded, and recorded there, in its section and in §10.
 
 In short, as of now: two modules, **core** (domain-agnostic: tags, builder lookup, chains, nested pipelines,
 runtime types, error accumulation; 2.13 and 3.9) and **spark** (simple stages bound to Spark on `DataFrame`,
-each with its builder as the companion object; 2.13 only). A tag is a stage class's FQN or a domain alias,
-and core finds the builder by reflection — with the class checked before it is initialized, through the
-context classloader.
+each with its builder as the companion object; 2.13 only). A tag is a name, never an FQN, looked up in one table
+of names (`xi.stages`); core resolves a name to its builder by reflection, lazily — only the tags a pipeline
+uses — with the class checked before it is initialized, through the context classloader.
 
 ## Commands
 
@@ -93,19 +93,20 @@ these libraries change under xi.
 | Repo | Path | What xi uses from it | Pinned in `Dependencies.scala` |
 | --- | --- | --- | --- |
 | [stages](https://stages.h8.io/) | `../stages` | `Stage[-I, +O, +E]`, `~>`, `Yield`, `Evolution`, `Status`; `lib/` has ready-made stages | `stages` 0.1.0 |
-| [cfg](https://cfg.h8.io/) | `../cfg` | `Node` tree, `Id`, `Location`, `NodeError`, `CfgError` | `cfg` 0.4.1 |
-| reflect | `../reflect` | `Type[T]` — runtime types with `<:<` / `=:=` | `reflect` 0.0.6 |
+| [cfg](https://cfg.h8.io/) | `../cfg` | `Node` tree, `Id`, `Location`, `NodeError`, `CfgError` | `cfg` 0.6.2 |
+| reflect | `../reflect` | `Type[T]` — runtime types with `<:<` / `=:=` | `reflect` 0.2.2 |
 
-**Check the pin before trusting local source.** `../stages` at v0.1.0 and `../cfg` at v0.4.1 currently
-match what `Dependencies.scala` asks for, but they drift — these libraries move under xi, and a local
+**Check the pin before trusting local source.** `../stages` at v0.1.0 currently matches what
+`Dependencies.scala` asks for; `../cfg` is checked out at v0.7.0, a release ahead. They drift — these libraries move under xi, and a local
 checkout is normally the *newer* API. Bumping a pin is its own commit (cfg 0.0.12 and stages 0.0.22 both
 arrived that way), so the two can be a release apart at any moment.
 
-`reflect` is pinned at 0.0.6, which matches `../reflect`. Up to 0.0.4 it was built on
+`reflect` is pinned at 0.2.2. Up to 0.0.4 it was built on
 `scala.reflect.runtime.universe` and carried variance machinery (`Variant`, `Covariant`, `Contravariant`),
 which has no Scala 3 build; 0.0.5 rewrote it over izumi's `LightTypeTag` with primitives and
 `Any`/`AnyVal`/`AnyRef`/`Nothing`/`Null` special-cased, and 0.0.6 publishes that for Scala 3 too. Two
-different libraries under one name.
+different libraries under one name. What 0.1 and 0.2 changed has not been looked at yet: the measurements
+below are of 0.0.6.
 
 **It exists because izumi gets types wrong, so do not swap it for bare izumi.** izumi-reflect 3.0.11 says
 `Int <: AnyRef`, `Any <: AnyRef`, `Null <: Int` and the like are true, on 2.13 and 3.9 alike: it treats
