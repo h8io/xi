@@ -93,11 +93,11 @@ these libraries change under xi.
 | Repo | Path | What xi uses from it | Pinned in `Dependencies.scala` |
 | --- | --- | --- | --- |
 | [stages](https://stages.h8.io/) | `../stages` | `Stage[-I, +O, +E]`, `~>`, `Yield`, `Evolution`, `Status`; `lib/` has ready-made stages | `stages` 0.1.0 |
-| [cfg](https://cfg.h8.io/) | `../cfg` | `Node` tree, `Id`, `Location`, `NodeError`, `CfgError` | `cfg` 0.6.2 |
+| [cfg](https://cfg.h8.io/) | `../cfg` | `Node` tree, `Tag`, `Id`, `Location`, `NodeError`, `CfgError` | `cfg` 0.8.0 |
 | reflect | `../reflect` | `Type[T]` — runtime types with `<:<` / `=:=`; `Kind1`–`Kind3` to build and take apart | `reflect` 0.2.2 |
 
 **Check the pin before trusting local source.** `../stages` at v0.1.0 currently matches what
-`Dependencies.scala` asks for; `../cfg` is checked out at v0.7.0, a release ahead. They drift — these libraries move under xi, and a local
+`Dependencies.scala` asks for; `../cfg` at v0.8.0 does too. They drift — these libraries move under xi, and a local
 checkout is normally the *newer* API. Bumping a pin is its own commit (cfg 0.0.12 and stages 0.0.22 both
 arrived that way), so the two can be a release apart at any moment.
 
