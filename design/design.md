@@ -37,6 +37,7 @@ domain modules, Apache Spark being the first.
 | A builder is any object that is a `StageBuilder`; by convention the stage's companion, in the same module, which parses its own parameters | §6 |
 | core finds the builder by reflection from the FQN, and uses reflection for nothing else | §6 |
 | Types are carried at runtime; a builder returns the stage together with the witness of its output type | §7 |
+| Runtime types are `h8io.reflect` 0.2.2: `Type` compares as the compiler does at every depth, `Kind1`–`Kind3` build and take apart; not izumi | §7 |
 | Errors are accumulated, not thrown; xi's own `XiError`, carrying as many `Location`s as the error has, none included | §8 |
 
 ## 3. Modules
@@ -250,12 +251,28 @@ new shape (`Swap`), or build a new applied type out of the tags two nested pipel
 `in <:< Option[?]`, `Loop` only if its inner stage's output matches its input — otherwise the builder
 reports an `XiError` against that node's `Location`.
 
-That is the argument for izumi-reflect over `h8io.reflect`: `LightTypeTag` has `typeArgs`, `withoutArgs`
-and `combine` for exactly this taking-apart and rebuilding, alongside `<:<`/`=:=`, while
-`h8io.reflect.Type` exposes only the comparisons. But izumi's comparisons are wrong exactly at the
-`Any`/`AnyVal`/`AnyRef`/`Null` boundary, which is why `h8io.reflect` was written, and `h8io.reflect` fixes
-them only at the top of a type, not inside its arguments (measured in session 3, §9). Neither library is
-enough as it is; treat the `h8io.reflect.Type` in `StageBuilder`/`StageSpec` as provisional (§9).
+**`h8io.reflect` 0.2.2 gives both** (session 4). `Type[T]` has `<:<` and `=:=` only, and they answer what
+the compiler proves — whether `implicitly[A <:< B]` would compile — at every depth of a type, variance
+included; `equals` is `=:=`, so a `Type` can be a key. `Kind1`/`Kind2`/`Kind3` are type constructors that
+build with `apply` and take apart with `unapply`, through the base type, so `Some[Int]` is taken apart by
+`Kind1[Option]` into `Int`:
+
+```scala
+val option = Kind1[Option]
+val tuple = Kind2[Tuple2]
+in match {
+  case option(t) => ...          // Unlift: in is an Option, or a subtype of one; t is its argument
+  case _ => ...                  // an XiError against the node
+}
+in match { case tuple(l, r) => tuple(r, l) }   // Swap
+tuple(left.out, right.out)                     // And, from the outputs its branches reported
+```
+
+A shape `reflect` does not support — refinements, intersections, unions, literal and path-dependent types,
+type lambdas — is a compile error where the `Type` is summoned, in a builder's code, never a wrong answer at
+run time. Aliases are dealiased, so a `DataFrame` shows as `Dataset[Row]` in a message. **A `Type` is not
+`Serializable`**: harmless while it lives on the driver, through the build, but it must not end up in a
+stage's closure that Spark ships to executors (§9).
 
 ## 8. Errors
 
@@ -334,17 +351,10 @@ Open:
   umbrella artifact and its `stages-cats`. Options: depend on cats-core directly, or a small accumulating
   type of xi's own. Not to be settled in advance: decided during implementation, by what the builders
   turn out to need.
-- **izumi-reflect or `h8io.reflect`.** `h8io.reflect` exists because izumi does not get every type right.
-  Measured in session 3 on izumi-reflect 3.0.11, Scala 2.13.18 and 3.9.0 alike, `LightTypeTag.<:<` answers
-  `true` for all of: `Int <: AnyRef`, `AnyVal <: AnyRef`, `Any <: AnyRef`, a universal trait or a value
-  class `<: AnyRef`, and `Null <:` `Int`, `AnyVal`, a value class or `Nothing`. izumi treats `AnyRef` as
-  `Any` and `Null` as a bottom type. `Int` and `java.lang.Integer`, and `Unit` and `BoxedUnit`, it does tell
-  apart. `reflect` 0.0.6 corrects all of these — but only at the top of a type: inside type arguments it
-  delegates to izumi, so `Box[Int] <: Box[AnyRef]`, `Box[Null] <: Box[Int]` (`Box` covariant) and
-  `Stage[AnyRef, Int] <: Stage[Int, Int]` still come out `true` through `h8io.reflect.Type`. And §7 needs
-  izumi's taking-apart (`typeArgs`, `combine`), which `reflect` does not expose. So the question is no
-  longer which of the two, but how a type that compares correctly at every depth and can be taken apart is
-  had: `reflect` growing both, or something else.
+- **A `Type` in a stage's closure.** `h8io.reflect.Type` is not `Serializable` (§7). Builders use it on the
+  driver, and nothing yet puts it in a stage; if a stage ever needs its type when it runs, the `Type` has to
+  be serializable or kept out of what Spark ships. Settled when `StageSpec` and the spark stages are written,
+  together with reflect.
 - **The `StageBuilder` signature**: the error type parameter `E`, and how a builder receives what it needs
   to build nested pipelines. With one table of names (session 4) the table need not reach a builder on its
   own: a decoder of pipelines that already holds it is enough, which leaves the decoder's shape open.
@@ -430,7 +440,7 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   author's to avoid: the cycles' builders are like every other builder and do not reject it.
 - **Error accumulation is decided during implementation**, not in advance.
 - **izumi gets the `Any`/`AnyVal`/`AnyRef`/`Null` boundary wrong, and `reflect` fixes it only at the top
-  level.** Measured, not argued: the cases are listed in §9. The izumi-or-`reflect` question becomes how
+  level.** Measured, not argued; the cases are listed again under session 4, where reflect 0.2.2 answers them. The izumi-or-`reflect` question becomes how
   to have both correct comparisons at every depth and the taking-apart §7 needs.
 - **The `StageBuilder` signature stays open** (§9), deliberately.
 - **Presets are Psi's injections; a `stages` entry is an FQN only.** Proposed first: an entry could be
@@ -497,5 +507,15 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   With it, **the fields of `xi` are core's alone**, a module's `reference.psi` setting only `xi.stages`, since
   references from many modules write into the one `xi` and a field the core in use does not know would fail
   every application. Strictness inside a stage's cfg is the builders', left open (§9).
+- **Runtime types are `h8io.reflect` 0.2.2, not izumi** (§7). reflect 0.1.0 dropped izumi for macros of its
+  own, written for xi's needs; with it the question of session 3 is answered. Measured on 2.13.18 and 3.9.0
+  alike, every case session 3 found wrong now comes out as the compiler says: `Int`, `AnyVal`, `Any`, a
+  universal trait and a value class are not `<: AnyRef`; `Null` is not `<:` `Int`, `AnyVal`, a value class or
+  `Nothing`, and is `<: String`; inside arguments `Box[Int] <: Box[AnyRef]` and `Box[Null] <: Box[Int]` are
+  `false`, `Box[String] <: Box[AnyRef]` `true`; `Stage[AnyRef, Int, Nothing] <: Stage[Int, Int, Nothing]` is
+  `false` and with `Any` for `AnyRef` `true`. The taking-apart §7 needs is `KindN.unapply`, through the base
+  type: `Kind1[Option]` takes `Some[Int]` apart into `Int`, and nothing out of `List[Int]`; `Swap` through
+  `Kind2[Tuple2]`, a `List[Int]` built at run time `<: Seq[Any]`. Left open: `Type` is not `Serializable`
+  (§9). Not measured: `DataFrame`, which would have pulled Spark in.
 - **Presets live outside `xi`.** Rejected: `xi.presets`, which a strict `xi` would have to allow as a field
   xi never reads, and which costs `$xi.presets.strict*` at every use.
