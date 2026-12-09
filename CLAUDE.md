@@ -94,7 +94,7 @@ these libraries change under xi.
 | --- | --- | --- | --- |
 | [stages](https://stages.h8.io/) | `../stages` | `Stage[-I, +O, +E]`, `~>`, `Yield`, `Evolution`, `Status`; `lib/` has ready-made stages | `stages` 0.1.0 |
 | [cfg](https://cfg.h8.io/) | `../cfg` | `Node` tree, `Id`, `Location`, `NodeError`, `CfgError` | `cfg` 0.6.2 |
-| reflect | `../reflect` | `Type[T]` — runtime types with `<:<` / `=:=` | `reflect` 0.2.2 |
+| reflect | `../reflect` | `Type[T]` — runtime types with `<:<` / `=:=`; `Kind1`–`Kind3` to build and take apart | `reflect` 0.2.2 |
 
 **Check the pin before trusting local source.** `../stages` at v0.1.0 currently matches what
 `Dependencies.scala` asks for; `../cfg` is checked out at v0.7.0, a release ahead. They drift — these libraries move under xi, and a local
@@ -105,16 +105,14 @@ arrived that way), so the two can be a release apart at any moment.
 `scala.reflect.runtime.universe` and carried variance machinery (`Variant`, `Covariant`, `Contravariant`),
 which has no Scala 3 build; 0.0.5 rewrote it over izumi's `LightTypeTag` with primitives and
 `Any`/`AnyVal`/`AnyRef`/`Nothing`/`Null` special-cased, and 0.0.6 publishes that for Scala 3 too. Two
-different libraries under one name. What 0.1 and 0.2 changed has not been looked at yet: the measurements
-below are of 0.0.6.
+different libraries under one name, and 0.1.0 is a third: it dropped izumi for macros of its own, written
+for xi (`../reflect/design/runtime-types.md`).
 
-**It exists because izumi gets types wrong, so do not swap it for bare izumi.** izumi-reflect 3.0.11 says
-`Int <: AnyRef`, `Any <: AnyRef`, `Null <: Int` and the like are true, on 2.13 and 3.9 alike: it treats
-`AnyRef` as `Any` and `Null` as a bottom type. `reflect` corrects that, but only at the top of a type —
-inside type arguments it delegates to izumi, so `Box[Int] <: Box[AnyRef]` and
-`Stage[AnyRef, Int] <: Stage[Int, Int]` still come out true — and it does not expose the taking-apart
-(`typeArgs`, `combine`) that builders deriving an output type need. Neither is enough as it is; how to get
-both is open (`design/design.md` §7, §9, with the measured cases).
+**Use `h8io.reflect`, never izumi.** izumi-reflect treats `AnyRef` as `Any` and `Null` as a bottom type.
+reflect 0.2.2's `Type` compares as the compiler does at every depth, variance included, and its
+`Kind1`–`Kind3` build types and take them apart through the base type — what a builder deriving its output
+type needs (`design/design.md` §7, with the measured cases in §10). A shape it does not support is a compile
+error, not a wrong answer. `Type` is not `Serializable`: keep it out of anything Spark ships to executors.
 
 `../cfg` has its own CLAUDE.md; all three follow the same build conventions as this repo.
 
