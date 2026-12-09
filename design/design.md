@@ -39,6 +39,7 @@ domain modules, Apache Spark being the first.
 | Types are carried at runtime; a builder returns the stage together with the witness of its output type | §7 |
 | Runtime types are `h8io.reflect` 0.2.2: `Type` compares as the compiler does at every depth, `Kind1`–`Kind3` build and take apart; not izumi | §7 |
 | Errors are accumulated, not thrown; xi's own `XiError`, carrying as many `Location`s as the error has, none included | §8 |
+| An error about a tag points at the tag's own location (cfg 0.8.0, not yet released) | §8 |
 
 ## 3. Modules
 
@@ -284,6 +285,15 @@ parent can be pointed at. An `XiError` carries as many `Location`s as its error 
 draft `StageBuilder` returns `Validated[NodeError, _]`, which used to be cfg-schema's `CfgValue`; what
 accumulates the errors is decided during implementation (§9).
 
+**An error about a tag points at the tag**, not at the node it is written on: a tag missing from
+`xi.stages` is reported where `@fliter` is written. The two differ more often than they seem. After a merge
+the tag kept is the one written last, while the value may come from another source, and the node's location
+is then a merged one; and a graft such as `- $presets.strict` brings a tag written in `presets` into
+`pipeline`, where the mistake is not to be fixed. This needs cfg 0.8.0, in which a node's tag is an object
+carrying its name and its own `Location` rather than a bare `String`; until xi is on it, the node's location
+is all there is. Under YAML the tag's location is less exact than under Psi: SnakeYAML marks where a node's
+properties start, so an anchor before the tag (`&a !t x`) moves it to the anchor.
+
 ## 9. Open questions
 
 ### The format of `xi` (session 3, in progress)
@@ -516,6 +526,10 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   (§9). Not measured: `DataFrame`, which would have pulled Spark in.
 - **Presets live outside `xi`.** Rejected: `xi.presets`, which a strict `xi` would have to allow as a field
   xi never reads, and which costs `$xi.presets.strict*` at every use.
+- **An error about a tag points at the tag** (§8), through cfg 0.8.0, where a node's tag is an object with
+  a name and a `Location` of its own. Why: after a merge the tag and the value can come from different
+  sources, and a graft brings a tag written in `presets` into `pipeline`; the node's location would point at
+  neither. Asked of cfg and done there, not worked around in xi; xi waits for the release.
 - **How `xi.stages` merges is left to Psi.** A later source redefining a tag, and two modules' references
   naming one tag in an order the class path does not fix, are both merges done before xi sees the tree, and
   the tree keeps no trace of them. xi does nothing about either; whether Psi should is Psi's question.
