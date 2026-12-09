@@ -6,7 +6,7 @@ object Dependencies {
 
   val H8IO: Seq[ModuleID] = Seq(
     "io.h8" %% "stages" % "0.1.0",
-    "io.h8" %% "cfg" % "0.6.1",
+    "io.h8" %% "cfg" % "0.8.0",
     "io.h8" %% "reflect" % "0.2.2"
   )
 
