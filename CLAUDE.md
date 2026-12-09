@@ -7,8 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `xi` (Xi Query Language) is a Scala library that turns [cfg](https://cfg.h8.io/) configuration into
 [stages](https://stages.h8.io/) pipelines: it reads a cfg node tree and builds stages wired together, so a
 pipeline can be described in a config file rather than in code. It is early — nothing is published to Maven
-Central yet, and the only library code is two drafts, `StageBuilder` and `StageSpec`: the rest of the first
-draft (`Tagged`, built on cfg-schema) was removed when cfg 0.4.x dropped cfg-schema.
+Central yet. core has its pipeline decoder (`Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError`, in
+`h8io.xi.core`); there are no builders of actual stages yet, in core or spark.
 
 ## The design
 
@@ -138,6 +138,10 @@ spellings — not the 2.13 ones. scalafmt is pinned to the `scala213source3` dia
 `fatalWarnings: true`, `maxColumn: 120`.
 
 ## Testing conventions
+
+core's tests load real Psi configs through `cfg-psi` (a test dependency) rather than mocking `Node`s, so that tags
+and locations are what a user would get; builders used only by tests live in `h8io.xi.core.fixtures`, as top-level
+objects, since that is what the reflective lookup finds.
 
 ScalaTest `AnyFlatSpec` with `Matchers`; ScalaMock's `MockFactory` for cfg's `Node` traits, where
 expectations are set with the `(() => node.tag).expects()` arity-0 form. `cfg` does not publish its test
