@@ -30,7 +30,7 @@ domain modules, Apache Spark being the first.
 | Spark stages work on `DataFrame`, not on a typed `Dataset[T]` | §3 |
 | The tag selects the builder; a tag is a name, looked up in one table of names, and never an FQN | §5 |
 | A name's FQN is resolved lazily: only the tags a pipeline uses, each once | §6 |
-| Each domain module brings its own table of names; how it reaches the one table, in code or as a Psi resource, is open (§9) | §5 |
+| The table is `xi.stages` alone; each module with stages, core included, ships its entries in a `reference.psi` | §5 |
 | Builders only, for now: a builder takes the input type and the stage's cfg `Node`, checks that its stage can be built on that input, and returns the stage with its output type; a tag never names a constructor | §6, §7 |
 | A builder is any object that is a `StageBuilder`; by convention the stage's companion, in the same module, which parses its own parameters | §6 |
 | core finds the builder by reflection from the FQN, and uses reflection for nothing else | §6 |
@@ -133,6 +133,24 @@ nesting. Names depend on the domain the pipeline is written for, so each domain 
 (spark has them for its stages); two domains that both define `filter` are told apart in the table, once,
 under names of the author's choosing, not at every use. A tag follows Psi's key rule, so a name never needs
 backticks, as an FQN with its dots would have.
+
+**The table is `xi.stages`, and only that** — there is no table in code. A module with stages, core among
+them for `identity`, the cycles and the operators, ships a `reference.psi` holding its entries:
+
+```
+// reference.psi of xi-spark
+xi.stages {
+  filter: h8io.xi.spark.Filter
+  read: h8io.xi.spark.Read
+}
+```
+
+Psi's `standard()` reads every `reference` on the class path, then the application's own config over them,
+and `withReferences(urls*)` does the same for a config given as files; both look through the thread's
+context classloader, as §6 does, so references in user jars under Spark are found. An application loading
+with plain `apply(urls)` reads no references and brings them in itself with
+`#include(resource: "reference")*`. A YAML-only configuration has none of this and writes the entries it
+needs by hand, which §4 already accepts.
 
 ## 6. Builders and their lookup
 
@@ -275,23 +293,23 @@ xi {
 }
 ```
 
-- **A tag in `pipeline` is a name from one table, never an FQN** (session 4, §5). The table is `stages`,
-  and possibly more, assembled as the last question below settles; either way one namespace and one lookup.
+- **A tag in `pipeline` is a name from one table, never an FQN** (session 4, §5). **The table is
+  `xi.stages` and nothing else**: no table in code. Each module with stages, core included, ships a
+  `reference.psi` with its own `xi.stages { … }` entries, which Psi's `standard()` and `withReferences(…)`
+  read from the class path by themselves (cfg `design/format.md`, "A program that names no source").
 
 Open:
 
 - **A later source redefining a tag in `stages`**: a feature, swapping an implementation, or something to
-  warn about, since it changes what a pipeline runs without a trace.
+  warn about, since it changes what a pipeline runs without a trace. Whatever the answer, xi cannot act on
+  it alone: the merge is Psi's, and the loaded `Node` does not record that a key was set twice.
 - **Unknown fields in `xi`**, such as a misspelt `pipline`: an error — proposed — or ignored.
 - **Where presets live.** Outside `xi`, as `presets` above, which xi never reads; or a field of `xi`
   such as `xi.presets`, which only Psi reads, and which unknown fields being an error would have to allow.
-- **What the one table is assembled from.** `xi.stages` alone, with each domain module — core included,
-  for `identity`, the cycles and the operators — shipping a Psi resource with its `xi.stages { … }`, included
-  with `#include(…)`: one mechanism, all of it in config, but an application that forgets the include gets
-  "no tag `identity`". Or `xi.stages` over tables the domain modules bring in code: nothing to include, but
-  two mechanisms, and a collision between two code tables has to be settled somewhere other than the
-  config. Session 4 narrowed this from "where the alias tables go": whichever it is, the names land in one
-  namespace.
+- **Two modules' references naming one tag.** References are merged in class-path order, which nothing
+  fixes, so which module's `filter` wins is arbitrary, and xi, given the merged tree, cannot even see that
+  there were two. The application's own `xi.stages` settles it, being read over the references; what keeps
+  the modules from colliding in the first place — a convention, prefixes, a check in Psi — is open.
 
 ### Other questions
 
@@ -448,3 +466,10 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   groups nothing; presets under it would cost `$xi.meta.presets.strict*` at every use. If something else of
   the kind appears, `meta` is made then and `stages` moved into it — cheap before a release, a breaking change
   to configs and domain resources after one.
+- **The table is `xi.stages` alone**, with no table in code. Rejected: `xi.stages` over tables the modules
+  bring in code — two mechanisms, and a collision between two code tables settled somewhere the config
+  cannot reach. The cost first seen, that every application would have to `#include` core's resource or get
+  "no tag `identity`", is not one: each module ships a `reference.psi`, which Psi's `standard()` and
+  `withReferences(…)` read from the class path on their own, through the context classloader. What it
+  exposes instead: references merge in class-path order, which nothing fixes, so two modules naming one tag
+  is arbitrary and invisible to xi (§9).
