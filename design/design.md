@@ -328,21 +328,18 @@ xi {
   module never brings a field the core in use does not know.
 - **Presets live outside `xi`**, as `presets` above (session 4): xi never reads them, and
   `$presets.strict*` is shorter than any path into `xi`.
+- **How `xi.stages` merges is Psi's, not xi's** (session 4). A later source redefining a tag, and two
+  modules' references naming one, are merges xi never sees: it takes the merged tree, which does not record
+  that a key was set twice. xi neither warns nor checks; the application's own `xi.stages`, read over the
+  references, is where a collision is settled.
 
 Open:
 
-- **A later source redefining a tag in `stages`**: a feature, swapping an implementation, or something to
-  warn about, since it changes what a pipeline runs without a trace. Whatever the answer, xi cannot act on
-  it alone: the merge is Psi's, and the loaded `Node` does not record that a key was set twice.
 - **Unknown fields in a stage's cfg**, `@filter { conditon: … }`: a builder that ignores them lets a
   dry run pass and the pipeline run wrong. Builders read `Node` themselves (§6), so core cannot enforce it;
   proposed: a rule for builders, an unknown field an error, with a helper in core that records which fields
   were read and reports the rest. Settled with the `StageBuilder` signature and error accumulation, during
   implementation.
-- **Two modules' references naming one tag.** References are merged in class-path order, which nothing
-  fixes, so which module's `filter` wins is arbitrary, and xi, given the merged tree, cannot even see that
-  there were two. The application's own `xi.stages` settles it, being read over the references; what keeps
-  the modules from colliding in the first place — a convention, prefixes, a check in Psi — is open.
 
 ### Other questions
 
@@ -519,3 +516,6 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   (§9). Not measured: `DataFrame`, which would have pulled Spark in.
 - **Presets live outside `xi`.** Rejected: `xi.presets`, which a strict `xi` would have to allow as a field
   xi never reads, and which costs `$xi.presets.strict*` at every use.
+- **How `xi.stages` merges is left to Psi.** A later source redefining a tag, and two modules' references
+  naming one tag in an order the class path does not fix, are both merges done before xi sees the tree, and
+  the tree keeps no trace of them. xi does nothing about either; whether Psi should is Psi's question.
