@@ -39,7 +39,7 @@ domain modules, Apache Spark being the first.
 | Types are carried at runtime; a builder returns the stage together with the witness of its output type | §7 |
 | Runtime types are `h8io.reflect` 0.2.2: `Type` compares as the compiler does at every depth, `Kind1`–`Kind3` build and take apart; not izumi | §7 |
 | Errors are accumulated, not thrown; xi's own `XiError`, carrying as many `Location`s as the error has, none included | §8 |
-| An error about a tag points at the tag's own location (cfg 0.8.0, not yet released) | §8 |
+| An error about a tag points at the tag's own location, cfg 0.8.0's `Tag`; tags are compared by name | §8 |
 
 ## 3. Modules
 
@@ -289,9 +289,10 @@ accumulates the errors is decided during implementation (§9).
 `xi.stages` is reported where `@fliter` is written. The two differ more often than they seem. After a merge
 the tag kept is the one written last, while the value may come from another source, and the node's location
 is then a merged one; and a graft such as `- $presets.strict` brings a tag written in `presets` into
-`pipeline`, where the mistake is not to be fixed. This needs cfg 0.8.0, in which a node's tag is an object
-carrying its name and its own `Location` rather than a bare `String`; until xi is on it, the node's location
-is all there is. Under YAML the tag's location is less exact than under Psi: SnakeYAML marks where a node's
+`pipeline`, where the mistake is not to be fixed. cfg 0.8.0 gives that: a node's tag is
+`Tag(name: String, location: Location)`, not a bare `String`. `Tag` is a case class, so its equality takes
+the location in too, and two `@filter` written in two places are not equal: **xi compares tags by `name`**,
+looking one up in `xi.stages` by it, and keeps the `Tag` whole only to report it. Under YAML the tag's location is less exact than under Psi: SnakeYAML marks where a node's
 properties start, so an anchor before the tag (`&a !t x`) moves it to the anchor.
 
 ## 9. Open questions
@@ -529,7 +530,8 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
 - **An error about a tag points at the tag** (§8), through cfg 0.8.0, where a node's tag is an object with
   a name and a `Location` of its own. Why: after a merge the tag and the value can come from different
   sources, and a graft brings a tag written in `presets` into `pipeline`; the node's location would point at
-  neither. Asked of cfg and done there, not worked around in xi; xi waits for the release.
+  neither. Asked of cfg and done there, not worked around in xi; released in cfg 0.8.0, where `Tag` is a
+  case class with the location in its equality, so xi compares tags by `name`.
 - **How `xi.stages` merges is left to Psi.** A later source redefining a tag, and two modules' references
   naming one tag in an order the class path does not fix, are both merges done before xi sees the tree, and
   the tree keeps no trace of them. xi does nothing about either; whether Psi should is Psi's question.
