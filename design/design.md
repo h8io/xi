@@ -23,6 +23,8 @@ domain modules, Apache Spark being the first.
 | xi builds one `Stage` from a config and an input type given by its caller, and returns it with its output type; nothing else | §4 |
 | xi takes the config already loaded and merged; the pipeline is its root field `xi`, a sequence of tagged nodes (being replaced: `xi` becomes a map, §9) | §4 |
 | A later source replaces `xi` whole; what is to be overridden lives outside it and is reached with `${…}` | §4 |
+| The pipeline is built whole before it runs, a dry run being the build alone; builders have no side effects | §4 |
+| An unknown field in `xi` is an error; the fields of `xi` are core's, a module's `reference.psi` setting only `xi.stages`; presets live outside `xi` | §9 |
 | A pipeline is a `Stage`: a list of tagged nodes folded with `~>`, nesting wherever a stage takes a stage; an empty list is `Identity`, one tagged node alone a pipeline of one stage | §4 |
 | Configs are Psi or YAML; a tag is a node tag, written in the source, and nothing else | §5 |
 | Two modules: core (domain-agnostic conversion) and spark (Spark-bound stages) | §3 |
@@ -65,6 +67,13 @@ type computations of §7 are mostly needed by the generic stages of `h8io.stages
 `Stage` — and gives its output type. The input type is the caller's: xi accepts any, and does not
 assume one (a pipeline that starts from nothing is simply one whose caller passes `Unit`). Running the
 pipeline, and loading the config, are not xi's.
+
+**The whole pipeline is built before anything runs**, so that a mistake of configuration fails before, say,
+a Spark job starts, and every such mistake is reported at once (§8). A **dry run** is that build without the
+run: xi needs nothing more for it, since running is the caller's anyway. For a dry run to need no
+environment, **a builder has no side effects**: it opens no session, reads no file, calls no service. What
+a build cannot catch is what only the data shows — a column missing from a `DataFrame` (§3) — which still
+fails when the pipeline runs.
 
 **The config arrives loaded and merged.** An application may be configured from a list of sources;
 merging them is the loader's work (Psi's, which also brings YAML in through `#yaml(…)`), and xi takes the
@@ -297,15 +306,22 @@ xi {
   `xi.stages` and nothing else**: no table in code. Each module with stages, core included, ships a
   `reference.psi` with its own `xi.stages { … }` entries, which Psi's `standard()` and `withReferences(…)`
   read from the class path by themselves (cfg `design/format.md`, "A program that names no source").
+- **An unknown field in `xi` is an error** (session 4): a misspelt `pipline` fails the build, not the run.
+  The fields of `xi` are core's alone; a module's `reference.psi` sets nothing but `xi.stages`, so that a
+  module never brings a field the core in use does not know.
+- **Presets live outside `xi`**, as `presets` above (session 4): xi never reads them, and
+  `$presets.strict*` is shorter than any path into `xi`.
 
 Open:
 
 - **A later source redefining a tag in `stages`**: a feature, swapping an implementation, or something to
   warn about, since it changes what a pipeline runs without a trace. Whatever the answer, xi cannot act on
   it alone: the merge is Psi's, and the loaded `Node` does not record that a key was set twice.
-- **Unknown fields in `xi`**, such as a misspelt `pipline`: an error — proposed — or ignored.
-- **Where presets live.** Outside `xi`, as `presets` above, which xi never reads; or a field of `xi`
-  such as `xi.presets`, which only Psi reads, and which unknown fields being an error would have to allow.
+- **Unknown fields in a stage's cfg**, `@filter { conditon: … }`: a builder that ignores them lets a
+  dry run pass and the pipeline run wrong. Builders read `Node` themselves (§6), so core cannot enforce it;
+  proposed: a rule for builders, an unknown field an error, with a helper in core that records which fields
+  were read and reports the rest. Settled with the `StageBuilder` signature and error accumulation, during
+  implementation.
 - **Two modules' references naming one tag.** References are merged in class-path order, which nothing
   fixes, so which module's `filter` wins is arbitrary, and xi, given the merged tree, cannot even see that
   there were two. The application's own `xi.stages` settles it, being read over the references; what keeps
@@ -473,3 +489,13 @@ witness (§7); accumulated errors (§8); izumi-reflect argued for over `h8io.ref
   `withReferences(…)` read from the class path on their own, through the context classloader. What it
   exposes instead: references merge in class-path order, which nothing fixes, so two modules naming one tag
   is arbitrary and invisible to xi (§9).
+- **The pipeline is built whole before it runs; a dry run is the build alone** (§4). The aim: a mistake of
+  configuration fails before a Spark job starts. Consequences taken with it: **builders have no side
+  effects**, or a dry run would need the environment; and what only the data shows, a missing column, still
+  fails at run time.
+- **An unknown field in `xi` is an error.** Rejected: ignoring it, which lets `pipline` pass a dry run.
+  With it, **the fields of `xi` are core's alone**, a module's `reference.psi` setting only `xi.stages`, since
+  references from many modules write into the one `xi` and a field the core in use does not know would fail
+  every application. Strictness inside a stage's cfg is the builders', left open (§9).
+- **Presets live outside `xi`.** Rejected: `xi.presets`, which a strict `xi` would have to allow as a field
+  xi never reads, and which costs `$xi.presets.strict*` at every use.
