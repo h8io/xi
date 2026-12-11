@@ -1,8 +1,8 @@
 # xi — design notes
 
 Working document for xi: how cfg configuration becomes stages pipelines. **Status:** core's pipeline decoder is
-implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — and nothing else: no builders of
-core's own stages, no `reference.psi`, no spark stages yet.
+implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — with one builder of core's own,
+`identity`, named in core's `reference.psi`; no other builders, no spark stages yet.
 
 §2 lists what is settled, §9 what is still open, and §10 logs how each decision was reached, so that a later
 session does not reopen a question that was already argued through. Add to §10 rather than silently editing
@@ -41,6 +41,7 @@ domain modules, Apache Spark being the first.
 | Errors accumulate in cats' `ValidatedNec[XiError, _]` | §8 |
 | `StageBuilder` has no type parameter: the input type and the allowed error type are both passed in; nested pipelines through `Pipelines` | §7 |
 | An error about a tag points at the tag's own location, cfg 0.8.0's `Tag`; tags are compared by name | §8 |
+| core's builders mirror the packages of stages: `identity` is `h8io.xi.core.std.Identity`; a builder without parameters takes a null or an empty scalar and rejects anything else | §6 |
 
 ## 3. Modules
 
@@ -173,7 +174,10 @@ stage with its output type. Other ways — a factory method, say — may be adde
 **A builder is any object that is a `StageBuilder`.** By convention it is the stage's companion, in the
 same module as the stage: `object Filter extends StageBuilder` next to `class Filter`, so the FQN of
 the stage and of its builder are one string. But nothing requires it: a builder in core for stages without
-parameters, named in `stages` by its own FQN, serves as well. It parses its own parameters from the config
+parameters, named in `stages` by its own FQN, serves as well. **core's builders, for stages of the stages
+library, mirror its packages**: `std.Identity` is built by `h8io.xi.core.std.Identity`, and `cycles.Loop`
+will be by `h8io.xi.core.cycles.Loop`. A builder that takes no parameters accepts the two spellings of none
+(§5), a null and an empty scalar, and rejects anything else, `{}` and `[]` included. It parses its own parameters from the config
 node. **core finds it by reflection**, from the FQN: it loads the class of the object (`<FQN>$`) and takes
 its `MODULE$`, which both 2.13 and 3.9 emit for an object. Reflection is used only to *find* the builder —
 core never calls a stage's constructor or reads its parameters itself. Three things this lookup has to get
@@ -576,3 +580,20 @@ The pipeline decoder of core, written: `Xi`, `StageBuilder`, `Pipelines`, `Stage
 - **Builders are top-level objects.** `Class.forName` takes binary names, so a builder nested in an object
   (`a.Outer.Inner`, binary `a.Outer$Inner$`) is not found by its FQN; reported as not on the class path.
 - **Tests load real Psi configs** (cfg-psi, test scope), not mocked nodes, so tag locations are real.
+
+### Session 6 — 2026-12-11
+
+The first builder of a stage: `identity`, with core's `reference.psi`.
+
+- **`h8io.xi.core.std.Identity`**, mirroring stages' `h8io.stages.std.Identity`, so that `cycles.Loop` and
+  `operators.And` get `h8io.xi.core.cycles` and `h8io.xi.core.operators`. Rejected: all of core's builders in
+  one package, and `h8io.xi.core.Identity` beside `Xi`. The FQN is what a config writes in `xi.stages`, so it
+  was chosen to last.
+- **No parameters means a null or an empty scalar**, the spellings of Psi and YAML (§5), and nothing else:
+  `@identity {}`, `@identity []` and `@identity 5` are `XiError.Invalid` on the node. Rejected: also taking an
+  empty map or sequence, and ignoring the cfg, which lets `@identity { x: 1 }` pass — what the open question
+  on unknown fields (§9) is about. That question stays open: identity has no fields to check.
+- **It raises nothing**, so it is a plain `StageBuilder` returning `StageSpec[I, I, Nothing]`, which fits any
+  error type by covariance; not `Raising[Nothing]`, whose check could never fail.
+- **core ships `reference.psi`** with `xi.stages { identity: h8io.xi.core.std.Identity }`; a test loads a
+  config through `Psi.withReferences` and builds `@identity` with no entry of its own.
