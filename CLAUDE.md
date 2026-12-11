@@ -8,7 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 [stages](https://stages.h8.io/) pipelines: it reads a cfg node tree and builds stages wired together, so a
 pipeline can be described in a config file rather than in code. It is early — nothing is published to Maven
 Central yet. core has its pipeline decoder (`Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError`, in
-`h8io.xi.core`); there are no builders of actual stages yet, in core or spark.
+`h8io.xi.core`), and one builder, `identity` (`h8io.xi.core.std.Identity`), named in core's `reference.psi`.
+core's builders mirror the packages of stages; spark has none yet.
 
 ## The design
 

@@ -1,0 +1,3 @@
+xi.stages {
+  identity: h8io.xi.core.std.Identity
+}
