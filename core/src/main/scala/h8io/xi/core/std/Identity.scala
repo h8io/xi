@@ -10,7 +10,8 @@ import h8io.xi.core.{Pipelines, StageBuilder, StageSpec, XiError}
   * raises nothing, so it fits any pipeline.
   *
   * It takes no parameters, written `@identity null` in Psi and `!identity` in YAML, where an explicit tag makes the
-  * node an empty scalar rather than a null; both are accepted, anything else is an error.
+  * node an empty scalar rather than a null. Both are accepted, and so are an empty map and an empty sequence, which
+  * have nothing in them either: what an injected preset with no fields leaves behind, say. Anything else is an error.
   */
 object Identity extends StageBuilder {
   def apply[I, E](
@@ -21,6 +22,7 @@ object Identity extends StageBuilder {
     cfg match {
       case _: Node.INull[?] => spec(in)
       case scalar: Node.IScalar[?] if scalar.value.isEmpty => spec(in)
+      case container: Node.IContainer[?, ?] if container.isEmpty => spec(in)
       case _ => XiError.Invalid(cfg, "identity takes no parameters").invalidNec
     }
 

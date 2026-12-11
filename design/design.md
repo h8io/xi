@@ -41,7 +41,7 @@ domain modules, Apache Spark being the first.
 | Errors accumulate in cats' `ValidatedNec[XiError, _]` | §8 |
 | `StageBuilder` has no type parameter: the input type and the allowed error type are both passed in; nested pipelines through `Pipelines` | §7 |
 | An error about a tag points at the tag's own location, cfg 0.8.0's `Tag`; tags are compared by name | §8 |
-| core's builders mirror the packages of stages: `identity` is `h8io.xi.core.std.Identity`; a builder without parameters takes a null or an empty scalar and rejects anything else | §6 |
+| core's builders mirror the packages of stages: `identity` is `h8io.xi.core.std.Identity`; a builder without parameters takes a null, an empty scalar or an empty container, and rejects anything else | §6 |
 
 ## 3. Modules
 
@@ -177,7 +177,8 @@ the stage and of its builder are one string. But nothing requires it: a builder 
 parameters, named in `stages` by its own FQN, serves as well. **core's builders, for stages of the stages
 library, mirror its packages**: `std.Identity` is built by `h8io.xi.core.std.Identity`, and `cycles.Loop`
 will be by `h8io.xi.core.cycles.Loop`. A builder that takes no parameters accepts the two spellings of none
-(§5), a null and an empty scalar, and rejects anything else, `{}` and `[]` included. It parses its own parameters from the config
+(§5), a null and an empty scalar, and also an empty map or sequence, `{}` and `[]`; anything with something
+in it is rejected. It parses its own parameters from the config
 node. **core finds it by reflection**, from the FQN: it loads the class of the object (`<FQN>$`) and takes
 its `MODULE$`, which both 2.13 and 3.9 emit for an object. Reflection is used only to *find* the builder —
 core never calls a stage's constructor or reads its parameters itself. Three things this lookup has to get
@@ -589,10 +590,12 @@ The first builder of a stage: `identity`, with core's `reference.psi`.
   `operators.And` get `h8io.xi.core.cycles` and `h8io.xi.core.operators`. Rejected: all of core's builders in
   one package, and `h8io.xi.core.Identity` beside `Xi`. The FQN is what a config writes in `xi.stages`, so it
   was chosen to last.
-- **No parameters means a null or an empty scalar**, the spellings of Psi and YAML (§5), and nothing else:
-  `@identity {}`, `@identity []` and `@identity 5` are `XiError.Invalid` on the node. Rejected: also taking an
-  empty map or sequence, and ignoring the cfg, which lets `@identity { x: 1 }` pass — what the open question
-  on unknown fields (§9) is about. That question stays open: identity has no fields to check.
+- **No parameters means a node with nothing in it**: a null or an empty scalar, the spellings of Psi and YAML
+  (§5), or an empty map or sequence, `{}` and `[]`. Proposed first: the null and the empty scalar alone, an
+  empty container an error; the user accepted empty containers too, since they carry nothing either — an
+  injected preset with no fields leaves one behind. `@identity 5`, `@identity { x: 1 }` and `@identity [1]` are
+  `XiError.Invalid` on the node. Rejected: ignoring the cfg, which lets `@identity { x: 1 }` pass — what the
+  open question on unknown fields (§9) is about. That question stays open: identity has no fields to check.
 - **It raises nothing**, so it is a plain `StageBuilder` returning `StageSpec[I, I, Nothing]`, which fits any
   error type by covariance; not `Raising[Nothing]`, whose check could never fail.
 - **core ships `reference.psi`** with `xi.stages { identity: h8io.xi.core.std.Identity }`; a test loads a

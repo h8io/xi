@@ -44,12 +44,19 @@ class IdentityTest extends AnyFlatSpec with Matchers {
     run(built, "a") shouldBe Some("a")
   }
 
+  it should "accept an empty map and an empty sequence" in
+    List("{}", "[]").foreach { cfg =>
+      val built = spec(Xi(pipeline(s"@identity $cfg"), Type[Int], Type[Any]))
+      built.out shouldBe Type[Int]
+      run(built, 3) shouldBe Some(3)
+    }
+
   it should "fit a pipeline that allows no errors" in {
     spec(Xi(pipeline("@identity null"), Type[Int], Type[Nothing])).out shouldBe Type[Int]
   }
 
   it should "reject parameters, pointing at them" in
-    List("5", "\"x\"", "{}", "{ x: 1 }", "[]").foreach { cfg =>
+    List("5", "\"x\"", "{ x: 1 }", "[1]").foreach { cfg =>
       val reported = error(Xi(pipeline(s"@identity $cfg"), Type[Int], Type[Any]))
       reported shouldBe a[XiError.Invalid]
       reported.message shouldBe "xi.pipeline: identity takes no parameters"
