@@ -1,7 +1,7 @@
 package h8io.xi.core
 
-import cats.data.ValidatedNec
-import cats.syntax.all.*
+import _root_.cats.data.ValidatedNec
+import _root_.cats.syntax.all.*
 import h8io.cfg.{Id, Node}
 import h8io.reflect.Type
 import h8io.stages.std.Identity

@@ -1,8 +1,9 @@
 # xi — design notes
 
 Working document for xi: how cfg configuration becomes stages pipelines. **Status:** core's pipeline decoder is
-implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — with one builder of core's own,
-`identity`, named in core's `reference.psi`; no other builders, no spark stages yet.
+implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — with builders for the stages of `std`
+and `cats`, named in core's `reference.psi`; none for the cycles, the operators and the projections of stages'
+lib, no spark stages yet.
 
 §2 lists what is settled, §9 what is still open, and §10 logs how each decision was reached, so that a later
 session does not reopen a question that was already argued through. Add to §10 rather than silently editing
@@ -380,7 +381,14 @@ Open:
   dry run pass and the pipeline run wrong. Builders read `Node` themselves (§6), so core cannot enforce it;
   proposed: a rule for builders, an unknown field an error, with a helper in core that records which fields
   were read and reports the rest. Settled with the `StageBuilder` signature and error accumulation, during
-  implementation.
+  implementation. `scan` and `ior` follow the proposed rule (session 7), through a `Fields` private to core that
+  is given the names it knows; whether that becomes the rule, and `Fields` public, is still open.
+- **A constant that is not a `String`.** `@const 42` yields `"42"`, a cfg scalar being a string (session 7).
+  A typed one needs a way to write the type, `@const { type: int, value: 42 }` say, which stays free: a map is an
+  error today.
+- **When the time of `@global-soft-deadline` starts.** The stage takes its start when it is created, and xi creates
+  it with the pipeline, before anything runs (§4), so a pipeline built ahead and run later has less of it left. To
+  start it at the first run takes a change in stages, or a stage of xi's own around it.
 
 ### Other questions
 
@@ -600,3 +608,25 @@ The first builder of a stage: `identity`, with core's `reference.psi`.
   error type by covariance; not `Raising[Nothing]`, whose check could never fail.
 - **core ships `reference.psi`** with `xi.stages { identity: h8io.xi.core.std.Identity }`; a test loads a
   config through `Psi.withReferences` and builds `@identity` with no entry of its own.
+
+### Session 7 — 2026-12-24
+
+Builders for the stages of `std` and `cats`, a first draft: what follows is what the code does, proposed and not
+yet agreed with the user.
+
+- **Tags**: `coalesce`, `complete`, `const`, `countdown`, `dead-end`, `global-soft-deadline`, `scan`, `swap`; `ior`,
+  `ior-left`, `ior-right`, `valid`, `invalid`. `StatusInstances` of stages' cats is not a stage.
+- **The projections nested in stages' `IOr` and `Validated` get top-level builders**, `IOrLeft`, `IOrRight`,
+  `ValidatedValid` and `ValidatedInvalid`: a nested object is not found by its FQN (session 5).
+- **The package `h8io.xi.core.cats`**, mirroring stages, hides the library's `cats` from code in the package
+  `h8io.xi.core`, which imports it as `_root_.cats`; so must code that imports `h8io.xi.core.*` above it, as with
+  `h8io.stages.*` already.
+- **`StageBuilder.Parameterless`** holds identity's rule for no parameters (session 6), for every such builder. Its
+  message no longer names the stage: "the stage takes no parameters", after the path.
+- **`coalesce` takes the wider of the two types**, and unrelated ones are an error. Rejected: `Any` as their common
+  type, which moves the mistake to a later stage. reflect computes no least upper bound.
+- **`dead-end` yields `Nothing`**, on which `KindN.unapply` gives the least arguments, so `swap` after it builds.
+- **`countdown` takes a positive number only.** Rejected: following the stage's factory, which makes a `DeadEnd` of
+  zero and less, and so a pipeline that silently yields nothing out of a mistake.
+- **`scan` takes its pipeline in a field, `op`**, built on `(T, T)` and yielding a subtype of `T`; a node has one tag,
+  so `@scan @sum null` cannot be written, and `ior` takes `left` and `right`.

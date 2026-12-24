@@ -1,3 +1,17 @@
 xi.stages {
+  coalesce: h8io.xi.core.std.Coalesce
+  complete: h8io.xi.core.std.Complete
+  const: h8io.xi.core.std.Const
+  countdown: h8io.xi.core.std.Countdown
+  dead-end: h8io.xi.core.std.DeadEnd
+  global-soft-deadline: h8io.xi.core.std.GlobalSoftDeadline
   identity: h8io.xi.core.std.Identity
+  scan: h8io.xi.core.std.Scan
+  swap: h8io.xi.core.std.Swap
+
+  ior: h8io.xi.core.cats.IOr
+  ior-left: h8io.xi.core.cats.IOrLeft
+  ior-right: h8io.xi.core.cats.IOrRight
+  invalid: h8io.xi.core.cats.ValidatedInvalid
+  valid: h8io.xi.core.cats.ValidatedValid
 }

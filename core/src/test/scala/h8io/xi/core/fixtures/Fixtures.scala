@@ -24,6 +24,8 @@ object Inc extends Mapping[Int, Int](_ + 1)
 
 object Show extends Mapping[Int, String](_.toString)
 
+object Sum extends Mapping[(Int, Int), Int]({ case (a, b) => a + b })
+
 /** Runs the pipeline in its field `stage` twice in a row, which it can only if the pipeline is an endo. */
 object Twice extends StageBuilder {
   def apply[I, E](
