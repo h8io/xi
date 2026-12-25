@@ -3,13 +3,16 @@ import sbt.*
 object Dependencies {
   private val CatsVersion = "2.13.0"
   private val CfgVersion = "0.8.0"
+  private val StagesVersion = "0.1.0"
   val SparkVersion = "4.3.0"
 
   val H8IO: Seq[ModuleID] = Seq(
-    "io.h8" %% "stages" % "0.1.0",
+    "io.h8" %% "stages-lib" % StagesVersion,
     "io.h8" %% "cfg" % CfgVersion,
     "io.h8" %% "reflect" % "0.2.2"
   )
+
+  val StagesCats: Seq[ModuleID] = Seq("io.h8" %% "stages-cats" % StagesVersion)
 
   val Cats: Seq[ModuleID] = Seq("org.typelevel" %% "cats-core" % CatsVersion)
 

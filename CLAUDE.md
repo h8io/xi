@@ -8,7 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 [stages](https://stages.h8.io/) pipelines: it reads a cfg node tree and builds stages wired together, so a
 pipeline can be described in a config file rather than in code. It is early — nothing is published to Maven
 Central yet. core has its pipeline decoder (`Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError`, in
-`h8io.xi.core`); there are no builders of actual stages yet, in core or spark.
+`h8io.xi.core`), util the helpers for writing builders (`Parameterless`, `Raising`, `Binary`, `Wrapper`,
+`Branches`, `Widen`, `Fields`, in `h8io.xi.util`), and lib builders for the stages of stages-lib and stages-cats
+(`h8io.xi.lib.std`, `cycles`, `operators`, `projections` and `cats`), named in
+lib's `reference.psi`. lib's builders mirror the packages of stages; spark has none yet. In the package
+`h8io.xi.lib` itself the library is `_root_.cats`, since `cats` is `h8io.xi.lib.cats` there.
 
 ## The design
 
@@ -17,9 +21,11 @@ anything they describe: §2 lists what is settled, §9 what is open, and §10 lo
 so a question already argued through is not reopened. A design change is decided with the user before it is
 coded, and recorded there, in its section and in §10.
 
-In short, as of now: two modules, **core** (domain-agnostic: tags, builder lookup, chains, nested pipelines,
-runtime types, error accumulation; 2.13 and 3.9) and **spark** (simple stages bound to Spark on `DataFrame`,
-each with its builder as the companion object; 2.13 only). A tag is a name, never an FQN, looked up in one table
+In short, as of now: four modules, **core** (the minimum for reading a config and building a pipeline: tags, builder
+lookup, chains, nested pipelines, runtime types, error accumulation), **util** (only what helps write a
+`StageBuilder`; core does not use it), **lib** (builders for the stages of stages-lib and stages-cats) — these three
+on 2.13 and 3.9 — and **spark** (simple stages bound to Spark on `DataFrame`, each with its builder as the companion
+object; 2.13 only). A tag is a name, never an FQN, looked up in one table
 of names (`xi.stages`); core resolves a name to its builder by reflection, lazily — only the tags a pipeline
 uses — with the class checked before it is initialized, through the context classloader.
 
@@ -61,17 +67,20 @@ versions it knows and ends in `unsupportedScala`, so a new version fails the bui
 
 ## Build layout
 
-Four sbt projects in `build.sbt`:
+Six sbt projects in `build.sbt`:
 
 - **core** (`xi-core`, `core/`) — the domain-agnostic library, package `h8io.xi.core`.
-- **spark** (`xi-spark`, `spark/`) — the Spark-bound stages; Spark is `Provided`. **Real only on 2.13**: Spark
+- **util** (`xi-util`, `util/`) — helpers for writing builders, package `h8io.xi.util`; depends on core.
+- **lib** (`xi-lib`, `lib/`) — builders for stages-lib and stages-cats, package `h8io.xi.lib`, and their
+  `reference.psi`; depends on util.
+- **spark** (`xi-spark`, `spark/`) — the Spark-bound stages; depends on util, Spark is `Provided`. **Real only on 2.13**: Spark
   has no Scala 3 build, so on 3.9 the project is empty — no source directories, no Spark, `publish / skip`
   (`sparkSupported` in `build.sbt`). It still lists 3.9 in `crossScalaVersions`, because `+` runs a task on
   the root alone wherever the root supports the version, and the root's aggregation would otherwise pull a
   2.13-only spark onto a core switched to 3.9 (`Scala version mismatch`).
-- **root** (`xi`, the repository root) — aggregates core and spark, publishes nothing. Enables
+- **root** (`xi`, the repository root) — aggregates core, util, lib and spark, publishes nothing. Enables
   `ScoverageSummaryPlugin`, so coverage is measured, aggregated and gated here.
-- **pages** (`xi-pages`, `pages/`) — the documentation site. `publish / skip`, depends on core and spark, enables
+- **pages** (`xi-pages`, `pages/`) — the documentation site. `publish / skip`, depends on all four modules, enables
   `ScalaUnidocPlugin` + `MdocPlugin`. Two halves: sbt runs mdoc over `docs/` and unidoc, both into
   `pages/target`, then Docusaurus (`pages/package.json`, Node ≥ 20) renders mdoc's output. The navigation is
   `pages/sidebars.js` — a new page must be listed there. Docs are CommonMark, not MDX
@@ -141,7 +150,8 @@ spellings — not the 2.13 ones. scalafmt is pinned to the `scala213source3` dia
 
 core's tests load real Psi configs through `cfg-psi` (a test dependency) rather than mocking `Node`s, so that tags
 and locations are what a user would get; builders used only by tests live in `h8io.xi.core.fixtures`, as top-level
-objects, since that is what the reflective lookup finds.
+objects, since that is what the reflective lookup finds. util and lib see core's tests through `test->test`, and
+extend util's `BuilderTest`; core's own tests cannot use util, which would be a cycle of projects.
 
 ScalaTest `AnyFlatSpec` with `Matchers`; ScalaMock's `MockFactory` for cfg's `Node` traits, where
 expectations are set with the `(() => node.tag).expects()` arity-0 form. `cfg` does not publish its test

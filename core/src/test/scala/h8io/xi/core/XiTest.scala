@@ -73,6 +73,13 @@ class XiTest extends AnyFlatSpec with Matchers {
     result shouldBe Some(9)
   }
 
+  it should "build the pipeline a stage takes as its cfg, whose tag is the stage's" in {
+    val table = stages("inc" -> s"$F.Inc", "show" -> s"$F.Show", "chain" -> s"$F.Chain")
+    val (out, result) = run(xi(s"${table}pipeline: @chain [ @inc null, @chain [ @show null ] ]"), Type[Int], 5)
+    out shouldBe Type[String]
+    result shouldBe Some("6")
+  }
+
   it should "build with no stages at all, for a pipeline that names none" in {
     run(xi("pipeline: []"), Type[String], "x") shouldBe (Type[String] -> Some("x"))
   }

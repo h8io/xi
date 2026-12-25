@@ -1,8 +1,9 @@
 # xi — design notes
 
 Working document for xi: how cfg configuration becomes stages pipelines. **Status:** core's pipeline decoder is
-implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — and nothing else: no builders of
-core's own stages, no `reference.psi`, no spark stages yet.
+implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — and so are util's helpers for writing
+builders and lib's builders for the stages of stages-lib and stages-cats, named in its `reference.psi`; no spark
+stages yet.
 
 §2 lists what is settled, §9 what is still open, and §10 logs how each decision was reached, so that a later
 session does not reopen a question that was already argued through. Add to §10 rather than silently editing
@@ -26,12 +27,13 @@ domain modules, Apache Spark being the first.
 | An unknown field in `xi` is an error; the fields of `xi` are core's, a module's `reference.psi` setting only `xi.stages`; presets live outside `xi` | §9 |
 | A pipeline is a `Stage`: a list of tagged nodes folded with `~>`, nesting wherever a stage takes a stage; an empty list is `Identity`, one tagged node alone a pipeline of one stage | §4 |
 | Configs are Psi or YAML; a tag is a node tag, written in the source, and nothing else | §5 |
-| Two modules: core (domain-agnostic conversion) and spark (Spark-bound stages) | §3 |
-| spark is built for Scala 2.13 only; core is cross-built over 2.13 and 3.9 | §3 |
+| Four modules: core (reading the config and building the pipeline, nothing more), util (helps write builders), lib (builders for the stages of stages), spark (Spark-bound stages) | §3 |
+| util holds only what helps write a `StageBuilder`; core does not depend on it | §3 |
+| spark is built for Scala 2.13 only; core, util and lib are cross-built over 2.13 and 3.9 | §3 |
 | Spark stages work on `DataFrame`, not on a typed `Dataset[T]` | §3 |
 | The tag selects the builder; a tag is a name, looked up in one table of names, and never an FQN | §5 |
 | A name's FQN is resolved lazily: only the tags a pipeline uses, each once | §6 |
-| The table is `xi.stages` alone; each module with stages, core included, ships its entries in a `reference.psi` | §5 |
+| The table is `xi.stages` alone; each module with stages ships its entries in a `reference.psi`; core has none | §5 |
 | Builders only, for now: a builder takes the input type and the stage's cfg `Node`, checks that its stage can be built on that input, and returns the stage with its output type; a tag never names a constructor | §6, §7 |
 | A builder is any object that is a `StageBuilder`; by convention the stage's companion, in the same module, which parses its own parameters | §6 |
 | core finds the builder by reflection from the FQN, and uses reflection for nothing else | §6 |
@@ -41,15 +43,26 @@ domain modules, Apache Spark being the first.
 | Errors accumulate in cats' `ValidatedNec[XiError, _]` | §8 |
 | `StageBuilder` has no type parameter: the input type and the allowed error type are both passed in; nested pipelines through `Pipelines` | §7 |
 | An error about a tag points at the tag's own location, cfg 0.8.0's `Tag`; tags are compared by name | §8 |
+| lib's builders mirror the packages of stages: `identity` is `h8io.xi.lib.std.Identity`; a builder without parameters takes a null, an empty scalar or an empty container, and rejects anything else | §6 |
 
 ## 3. Modules
 
 - **core** (`xi-core`) — domain-agnostic. Everything that turns configuration into a pipeline lives here:
   resolving a node's tag, finding the builder for it, folding chains, descending into nested pipelines,
-  carrying types at runtime and accumulating errors. It knows nothing about Spark or any other domain.
-  Cross-built over 2.13 and 3.9.
+  carrying types at runtime and accumulating errors. It knows nothing about Spark or any other domain, has no
+  builder of its own and names no tag. All of `XiError` is here, `Invalid` and `ErrorTypeMismatch` included,
+  which only builders make: it is sealed, and the errors of nested pipelines accumulate in one type. It
+  depends on stages-lib for `std.Identity`, the empty pipeline. Cross-built over 2.13 and 3.9.
+- **util** (`xi-util`) — what helps write a `StageBuilder`, and nothing else: `Parameterless`, `Raising`,
+  `Binary`, `Wrapper`, `Branches`, `Widen`, `Fields`. For lib, spark and libraries of the same kind outside xi. Depends on core, which does not
+  use it. Cross-built over 2.13 and 3.9.
+- **lib** (`xi-lib`) — the builders for the stages of stages' own `stages-lib` and `stages-cats`, with their
+  names (§5). Depends on util. Cross-built over 2.13 and 3.9.
 - **spark** (`xi-spark`) — simple stages bound to Apache Spark, each with its builder next to it, plus the
-  names of this domain's stages (§5). Depends on core; Spark itself is `Provided`.
+  names of this domain's stages (§5). Depends on util, not on lib; Spark itself is `Provided`.
+
+An application that wants `@identity` and the rest beside its domain's stages depends on lib as well: with core
+or spark alone they are unknown tags, though an empty pipeline still builds.
 
 **spark is built for Scala 2.13 only**, because Spark publishes no Scala 3 build. It is not going to be
 reached from Scala 3 through `CrossVersion.for3Use2_13` either: `DataFrame` operations would work that way,
@@ -146,8 +159,8 @@ nesting. Names depend on the domain the pipeline is written for, so each domain 
 under names of the author's choosing, not at every use. A tag follows Psi's key rule, so a name never needs
 backticks, as an FQN with its dots would have.
 
-**The table is `xi.stages`, and only that** — there is no table in code. A module with stages, core among
-them for `identity`, the cycles and the operators, ships a `reference.psi` holding its entries:
+**The table is `xi.stages`, and only that** — there is no table in code. A module with stages, such as lib
+for `identity`, the cycles and the operators, ships a `reference.psi` holding its entries:
 
 ```
 // reference.psi of xi-spark
@@ -172,8 +185,12 @@ stage with its output type. Other ways — a factory method, say — may be adde
 
 **A builder is any object that is a `StageBuilder`.** By convention it is the stage's companion, in the
 same module as the stage: `object Filter extends StageBuilder` next to `class Filter`, so the FQN of
-the stage and of its builder are one string. But nothing requires it: a builder in core for stages without
-parameters, named in `stages` by its own FQN, serves as well. It parses its own parameters from the config
+the stage and of its builder are one string. But nothing requires it: any other `StageBuilder` object, named in
+`stages` by its own FQN, serves as well. **lib's builders, for stages of the stages library, mirror its
+packages**: `std.Identity` is built by `h8io.xi.lib.std.Identity`, and `cycles.Loop` by
+`h8io.xi.lib.cycles.Loop`. A builder that takes no parameters accepts the two spellings of none
+(§5), a null and an empty scalar, and also an empty map or sequence, `{}` and `[]`; anything with something
+in it is rejected. It parses its own parameters from the config
 node. **core finds it by reflection**, from the FQN: it loads the class of the object (`<FQN>$`) and takes
 its `MODULE$`, which both 2.13 and 3.9 emit for an object. Reflection is used only to *find* the builder —
 core never calls a stage's constructor or reads its parameters itself. Three things this lookup has to get
@@ -212,6 +229,7 @@ trait StageBuilder {
 }
 trait Pipelines {
   def apply[I, E](node: Node, in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
+  def chain[I, E](stages: Node.ISeq[?], in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
 }
 final case class StageSpec[-I, O, +E](out: Type[O], stage: Stage[I, O, E])
 ```
@@ -220,10 +238,11 @@ final case class StageSpec[-I, O, +E](out: Type[O], stage: Stage[I, O, E])
 found by reflection, where a `StageBuilder[E]` would be erased to `StageBuilder` and taking it as the
 pipeline's `E` would be an unchecked cast; and a builder that nests, `And` or `Loop`, has no `E` of its own,
 its stage raising whatever its branches do. So each builder is told what the pipeline allows and checks it.
-`StageBuilder.Raising[R]` does that for a stage that raises one fixed `R`: it checks `R <:< err` and casts
+util's `Raising[R]` does that for a stage that raises one fixed `R`: it checks `R <:< err` and casts
 next to the check, and its subclass only writes `build`. `cfg` is the node that carries the stage's tag,
 handed over whole; `pipelines` builds the pipelines the stage takes, with the one table of tags the
-pipeline was built with, so the table never reaches a builder on its own.
+pipeline was built with, so the table never reaches a builder on its own. Its `chain` is for a stage whose cfg is
+its pipeline, `@loop [ … ]`: the tag on that sequence is the stage's own, and `apply` would build the stage again.
 
 **`StageSpec` is the builder's result**: the stage it built, plus the witness of that stage's output type.
 It exists because of erasure. A stage assembled from config is abstract — the return type is
@@ -356,7 +375,7 @@ xi {
 ```
 
 - **A tag in `pipeline` is a name from one table, never an FQN** (session 4, §5). **The table is
-  `xi.stages` and nothing else**: no table in code. Each module with stages, core included, ships a
+  `xi.stages` and nothing else**: no table in code. Each module with stages ships a
   `reference.psi` with its own `xi.stages { … }` entries, which Psi's `standard()` and `withReferences(…)`
   read from the class path by themselves (cfg `design/format.md`, "A program that names no source").
 - **An unknown field in `xi` is an error** (session 4): a misspelt `pipline` fails the build, not the run.
@@ -368,14 +387,34 @@ xi {
   modules' references naming one, are merges xi never sees: it takes the merged tree, which does not record
   that a key was set twice. xi neither warns nor checks; the application's own `xi.stages`, read over the
   references, is where a collision is settled.
+- **An unknown field in a stage's cfg is an error**, `@filter { conditon: … }` (session 8): a builder that ignores
+  it lets a dry run pass and the pipeline run wrong. This is a convention for the authors of builders, not a
+  guarantee: they read `Node` themselves (§6), so core cannot enforce it. util's `Fields`, given the names a
+  builder knows, reports the rest.
 
-Open:
+### The builders of lib (sessions 7 and 9, to go through in the next session)
 
-- **Unknown fields in a stage's cfg**, `@filter { conditon: … }`: a builder that ignores them lets a
-  dry run pass and the pipeline run wrong. Builders read `Node` themselves (§6), so core cannot enforce it;
-  proposed: a rule for builders, an unknown field an error, with a helper in core that records which fields
-  were read and reports the rest. Settled with the `StageBuilder` signature and error accumulation, during
-  implementation.
+The code of PR #200 already does what is under "now"; none of it is agreed with the user yet.
+
+1. **`countdown` of zero or less.** Now: an error. Stages' own factory makes a `DeadEnd` of it, a pipeline that
+   silently yields nothing. Recommended: keep the error.
+2. **`coalesce` of unrelated types**, `Either[Int, String]`. Now: an error; only the wider of two related types is
+   taken. The other way is `Any`, which moves the mistake to a later stage. Recommended: keep the error.
+3. **A constant that is not a `String`.** Now: `@const 42` yields `"42"`, a cfg scalar being a string. A typed one
+   needs a way to write the type, `@const { type: int, value: 42 }` say, which stays free: a map is an error today.
+   Recommended: `String` only, until a pipeline needs more.
+4. **When the time of `@global-soft-deadline` starts.** Now: when the pipeline is built, since the stage takes its
+   start when it is created (§4), so a pipeline built ahead and run later has less of it left. To start it at the
+   first run takes a change in stages, or a stage of xi's own around it.
+5. **The cfg of a stage whose only parameter is a pipeline.** Now: a sequence, `@loop [ … ]`, even for one stage,
+   `@lift [ @step null ]`; with other parameters the pipeline is in the field `stage`. The other way is a field
+   always, `@loop { stage: … }`: uniform, and open to new parameters, but longer. Recommended: keep the sequence.
+6. **The error type of `safe`.** Now: the pipeline around it has to allow `Either[Throwable, _]` or a supertype of
+   it, and its own pipeline is allowed what is allowed in the `Right`. One that allows `String` only, say, cannot
+   have `@safe` at all. Recommended: keep, as it is what the type of the stage says.
+7. **The tags of the projections.** Now: `either-left`, `either-right`, `tuple2-left`, `tuple2-right`, beside
+   `ior-left` and `ior-right`, but `valid` and `invalid` with no prefix. To settle: these names, and whether the
+   last two become `validated-valid` and `validated-invalid`.
 
 ### Other questions
 
@@ -576,3 +615,96 @@ The pipeline decoder of core, written: `Xi`, `StageBuilder`, `Pipelines`, `Stage
 - **Builders are top-level objects.** `Class.forName` takes binary names, so a builder nested in an object
   (`a.Outer.Inner`, binary `a.Outer$Inner$`) is not found by its FQN; reported as not on the class path.
 - **Tests load real Psi configs** (cfg-psi, test scope), not mocked nodes, so tag locations are real.
+
+### Session 6 — 2026-12-11
+
+The first builder of a stage: `identity`, with core's `reference.psi`.
+
+- **`h8io.xi.core.std.Identity`**, mirroring stages' `h8io.stages.std.Identity`, so that `cycles.Loop` and
+  `operators.And` get `h8io.xi.core.cycles` and `h8io.xi.core.operators`. Rejected: all of core's builders in
+  one package, and `h8io.xi.core.Identity` beside `Xi`. The FQN is what a config writes in `xi.stages`, so it
+  was chosen to last.
+- **No parameters means a node with nothing in it**: a null or an empty scalar, the spellings of Psi and YAML
+  (§5), or an empty map or sequence, `{}` and `[]`. Proposed first: the null and the empty scalar alone, an
+  empty container an error; the user accepted empty containers too, since they carry nothing either — an
+  injected preset with no fields leaves one behind. `@identity 5`, `@identity { x: 1 }` and `@identity [1]` are
+  `XiError.Invalid` on the node. Rejected: ignoring the cfg, which lets `@identity { x: 1 }` pass — what the
+  open question on unknown fields (§9) is about. That question stays open: identity has no fields to check.
+- **It raises nothing**, so it is a plain `StageBuilder` returning `StageSpec[I, I, Nothing]`, which fits any
+  error type by covariance; not `Raising[Nothing]`, whose check could never fail.
+- **core ships `reference.psi`** with `xi.stages { identity: h8io.xi.core.std.Identity }`; a test loads a
+  config through `Psi.withReferences` and builds `@identity` with no entry of its own.
+
+### Session 7 — 2026-12-24
+
+Builders for the stages of `std` and `cats`, a first draft: what follows is what the code does, proposed and not
+yet agreed with the user.
+
+- **Tags**: `coalesce`, `complete`, `const`, `countdown`, `dead-end`, `global-soft-deadline`, `scan`, `swap`; `ior`,
+  `ior-left`, `ior-right`, `valid`, `invalid`. `StatusInstances` of stages' cats is not a stage.
+- **The projections nested in stages' `IOr` and `Validated` get top-level builders**, `IOrLeft`, `IOrRight`,
+  `ValidatedValid` and `ValidatedInvalid`: a nested object is not found by its FQN (session 5).
+- **The package `h8io.xi.core.cats`**, mirroring stages, hides the library's `cats` from code in the package
+  `h8io.xi.core`, which imports it as `_root_.cats`; so must code that imports `h8io.xi.core.*` above it, as with
+  `h8io.stages.*` already.
+- **`StageBuilder.Parameterless`** holds identity's rule for no parameters (session 6), for every such builder. Its
+  message no longer names the stage: "the stage takes no parameters", after the path.
+- **`coalesce` takes the wider of the two types**, and unrelated ones are an error. Rejected: `Any` as their common
+  type, which moves the mistake to a later stage. reflect computes no least upper bound.
+- **`dead-end` yields `Nothing`**, on which `KindN.unapply` gives the least arguments, so `swap` after it builds.
+- **`countdown` takes a positive number only.** Rejected: following the stage's factory, which makes a `DeadEnd` of
+  zero and less, and so a pipeline that silently yields nothing out of a mistake.
+- **`scan` takes its pipeline in a field, `op`**, built on `(T, T)` and yielding a subtype of `T`; a node has one tag,
+  so `@scan @sum null` cannot be written, and `ior` takes `left` and `right`.
+
+### Session 8 — 2026-12-25
+
+core split in three: core, util and lib.
+
+- **lib (`xi-lib`) mirrors stages-lib and stages-cats with builders**, in `h8io.xi.lib.std`, `h8io.xi.lib.cats` and,
+  later, `cycles`, `operators` and `projections`, and ships the `reference.psi` that was core's. So the FQNs of
+  sessions 6 and 7, `h8io.xi.core.std.Identity` and the like, are gone before anything was published. One module for
+  both, since cats-core is a dependency of core anyway. Rejected: keeping the packages under `h8io.xi.core` in
+  another jar, which would make the FQNs in configs misleading.
+- **core is the minimum for reading a config and building a pipeline**, with no builder and no tag of its own. It
+  still depends on stages-lib, for `std.Identity`, the empty pipeline; rejected: an identity stage of xi's own, to
+  depend on stages-core alone.
+- **util (`xi-util`) holds what helps write a builder**: `Fields` and `Binary`, private to core before, and
+  `Parameterless` and `Raising`, which were nested in `StageBuilder`. The user's reason: `Fields` is of use to
+  libraries like spark. Rejected: making it public in core, which does not use it. The rule against util becoming a
+  heap: only what helps write a `StageBuilder`.
+- **`Raising` is kept though no builder uses it yet**, only a fixture: stages with an error type of their own will.
+- **spark depends on util, not on lib**: an application adds lib for the tags of stages itself.
+- **An unknown field in a stage's cfg is an error by convention** (§9), with `Fields` for it.
+- **core's package no longer hides cats**: `_root_.cats` (session 7) is needed only by code in, or importing all of,
+  `h8io.xi.lib`.
+- **Tests**: `BuilderTest` is util's, the fixtures `inc`, `show` and the rest core's; util and lib see them through
+  `test->test`. core's own tests cannot use util, which would make a cycle of projects. Considered for later: a
+  published testkit, as stages has, for builders outside xi.
+
+### Session 9 — 2026-12-25
+
+Builders for the cycles, the operators and the projections of stages-lib, added at the user's ask. The choices below
+are what the code does, proposed and not yet agreed with the user.
+
+- **Tags**: `loop`, `repeat`, `reduce`, `fold`; `and`, `iand`, `or`, `lift`, `safe`, `keep-last-output`,
+  `complete-if-none`, `complete-if-some`, `local-soft-deadline`; `either-left`, `either-right`, `tuple2-left`,
+  `tuple2-right`, `unlift`. The nested projections get top-level builders, as in session 7. Not mirrored: `base`,
+  which holds no finished stages, and `operators.Identity`, a decoration that does nothing and whose tag would be
+  `identity`'s.
+- **A stage whose only parameter is a pipeline takes it as its cfg, a sequence**: `@loop [ @step null, @check null ]`,
+  as session 3 already wrote `@loop []`. One stage is a sequence as well, `@lift [ @step null ]`, a node having one
+  tag. Rejected: a field, `@loop { stage: … }`, more to write for nothing. It took `Pipelines.chain` in core (§7):
+  the sequence carries the stage's own tag, so `Pipelines.apply` on it never ends.
+- **With other parameters it is a map**, the pipeline in `stage`: `@reduce { stage: …, op: … }`, `@fold` alike,
+  `@local-soft-deadline { duration: 30s, stage: … }`; the two branches are `left` and `right`, as for `ior`.
+- **`fold` takes the type of its total from the input**, `(R, I)`, and `op` has to yield an `R`; `reduce` takes it
+  from what `stage` yields.
+- **`safe` raises `Either[Throwable, E]`**, so the pipeline has to allow a `Left` of any `Throwable`, and an error if
+  not. The `E` its own pipeline is allowed is what the outer one allows in a `Right`; under a supertype of `Either`,
+  `Any` say, it is `Any`, since whatever comes in a `Right` fits.
+- **`local-soft-deadline` takes a positive duration**, as `global-soft-deadline` does. Its time starts at the first
+  run, so the open question on the start (§9) is not its.
+- **util gains** `Wrapper` and `Branches`, for the two shapes of cfg above, and `Widen`, which keeps the check of an
+  output type and its cast in one place.
+- **A cycle that never completes is not reported**, `@repeat []` as `@loop []` (session 3).
