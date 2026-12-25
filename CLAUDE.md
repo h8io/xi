@@ -8,8 +8,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 [stages](https://stages.h8.io/) pipelines: it reads a cfg node tree and builds stages wired together, so a
 pipeline can be described in a config file rather than in code. It is early — nothing is published to Maven
 Central yet. core has its pipeline decoder (`Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError`, in
-`h8io.xi.core`), util the helpers for writing builders (`Parameterless`, `Raising`, `Binary`, `Fields`, in
-`h8io.xi.util`), and lib builders for the stages of `std` and `cats` (`h8io.xi.lib.std`, `h8io.xi.lib.cats`), named in
+`h8io.xi.core`), util the helpers for writing builders (`Parameterless`, `Raising`, `Binary`, `Wrapper`,
+`Branches`, `Widen`, `Fields`, in `h8io.xi.util`), and lib builders for the stages of stages-lib and stages-cats
+(`h8io.xi.lib.std`, `cycles`, `operators`, `projections` and `cats`), named in
 lib's `reference.psi`. lib's builders mirror the packages of stages; spark has none yet. In the package
 `h8io.xi.lib` itself the library is `_root_.cats`, since `cats` is `h8io.xi.lib.cats` there.
 

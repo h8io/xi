@@ -1,13 +1,10 @@
 package h8io.xi.lib.std
 
 import cats.data.ValidatedNec
-import cats.syntax.all.*
 import h8io.cfg.Node
 import h8io.reflect.Type
 import h8io.xi.core.{Pipelines, StageBuilder, StageSpec, XiError}
-
-import scala.concurrent.duration.{Duration, FiniteDuration}
-import scala.util.Try
+import h8io.xi.lib.Durations
 
 /** The builder of `std.GlobalSoftDeadline`, written `@global-soft-deadline 30s`: a stage that passes its input through
   * and completes the pipeline once the time is up.
@@ -22,14 +19,5 @@ object GlobalSoftDeadline extends StageBuilder {
       in: Type[I],
       err: Type[E],
       pipelines: Pipelines): ValidatedNec[XiError, StageSpec[I, ?, E]] =
-    (cfg match {
-      case scalar: Node.IScalar[?] => parse(scalar.value)
-      case _ => None
-    }) match {
-      case Some(duration) => StageSpec(in, h8io.stages.std.GlobalSoftDeadline[I](duration)).validNec
-      case None => XiError.Unexpected(cfg, "a positive duration, such as 30s").invalidNec
-    }
-
-  private def parse(text: String): Option[FiniteDuration] =
-    Try(Duration(text)).toOption.collect { case finite: FiniteDuration if finite > Duration.Zero => finite }
+    Durations(cfg).map(duration => StageSpec(in, h8io.stages.std.GlobalSoftDeadline[I](duration)))
 }

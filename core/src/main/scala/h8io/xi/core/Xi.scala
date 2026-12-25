@@ -67,14 +67,17 @@ object Xi {
     def apply[I, E](node: Node, in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]] =
       node match {
         case none: Node.INone[?] => XiError.Missing(none).invalidNec
-        case seq: Node.ISeq[?] if seq.tag.isEmpty => chain(seq.toList, in, err)
-        case stage: Node.ISome[?] => chain(stage :: Nil, in, err)
+        case seq: Node.ISeq[?] if seq.tag.isEmpty => chain(seq, in, err)
+        case stage: Node.ISome[?] => build(stage :: Nil, in, err)
       }
+
+    def chain[I, E](stages: Node.ISeq[?], in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]] =
+      build(stages.toList, in, err)
 
     /** Resolves every tag first, so that all of their mistakes are reported, then builds the stages in order. A stage
       * that fails to build leaves the input of the next unknown, so the building stops there.
       */
-    private def chain[I, E](nodes: List[Node.Some], in: Type[I], err: Type[E])
+    private def build[I, E](nodes: List[Node.Some], in: Type[I], err: Type[E])
         : ValidatedNec[XiError, StageSpec[I, ?, E]] =
       nodes.traverse(resolve).andThen {
         case Nil => StageSpec(in, Identity[I]).validNec

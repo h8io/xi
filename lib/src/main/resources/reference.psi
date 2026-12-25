@@ -14,4 +14,25 @@ xi.stages {
   ior-right: h8io.xi.lib.cats.IOrRight
   invalid: h8io.xi.lib.cats.ValidatedInvalid
   valid: h8io.xi.lib.cats.ValidatedValid
+
+  fold: h8io.xi.lib.cycles.Fold
+  loop: h8io.xi.lib.cycles.Loop
+  reduce: h8io.xi.lib.cycles.Reduce
+  repeat: h8io.xi.lib.cycles.Repeat
+
+  and: h8io.xi.lib.operators.And
+  complete-if-none: h8io.xi.lib.operators.CompleteIfNone
+  complete-if-some: h8io.xi.lib.operators.CompleteIfSome
+  iand: h8io.xi.lib.operators.IAnd
+  keep-last-output: h8io.xi.lib.operators.KeepLastOutput
+  lift: h8io.xi.lib.operators.Lift
+  local-soft-deadline: h8io.xi.lib.operators.LocalSoftDeadline
+  or: h8io.xi.lib.operators.Or
+  safe: h8io.xi.lib.operators.Safe
+
+  either-left: h8io.xi.lib.projections.EitherLeft
+  either-right: h8io.xi.lib.projections.EitherRight
+  tuple2-left: h8io.xi.lib.projections.Tuple2Left
+  tuple2-right: h8io.xi.lib.projections.Tuple2Right
+  unlift: h8io.xi.lib.projections.Unlift
 }

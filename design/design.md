@@ -2,8 +2,8 @@
 
 Working document for xi: how cfg configuration becomes stages pipelines. **Status:** core's pipeline decoder is
 implemented — `Xi`, `StageBuilder`, `Pipelines`, `StageSpec`, `XiError` — and so are util's helpers for writing
-builders and lib's builders for the stages of `std` and `cats`, named in its `reference.psi`; none for the cycles,
-the operators and the projections of stages' lib, no spark stages yet.
+builders and lib's builders for the stages of stages-lib and stages-cats, named in its `reference.psi`; no spark
+stages yet.
 
 §2 lists what is settled, §9 what is still open, and §10 logs how each decision was reached, so that a later
 session does not reopen a question that was already argued through. Add to §10 rather than silently editing
@@ -54,7 +54,7 @@ domain modules, Apache Spark being the first.
   which only builders make: it is sealed, and the errors of nested pipelines accumulate in one type. It
   depends on stages-lib for `std.Identity`, the empty pipeline. Cross-built over 2.13 and 3.9.
 - **util** (`xi-util`) — what helps write a `StageBuilder`, and nothing else: `Parameterless`, `Raising`,
-  `Binary`, `Fields`. For lib, spark and libraries of the same kind outside xi. Depends on core, which does not
+  `Binary`, `Wrapper`, `Branches`, `Widen`, `Fields`. For lib, spark and libraries of the same kind outside xi. Depends on core, which does not
   use it. Cross-built over 2.13 and 3.9.
 - **lib** (`xi-lib`) — the builders for the stages of stages' own `stages-lib` and `stages-cats`, with their
   names (§5). Depends on util. Cross-built over 2.13 and 3.9.
@@ -187,7 +187,7 @@ stage with its output type. Other ways — a factory method, say — may be adde
 same module as the stage: `object Filter extends StageBuilder` next to `class Filter`, so the FQN of
 the stage and of its builder are one string. But nothing requires it: any other `StageBuilder` object, named in
 `stages` by its own FQN, serves as well. **lib's builders, for stages of the stages library, mirror its
-packages**: `std.Identity` is built by `h8io.xi.lib.std.Identity`, and `cycles.Loop` will be by
+packages**: `std.Identity` is built by `h8io.xi.lib.std.Identity`, and `cycles.Loop` by
 `h8io.xi.lib.cycles.Loop`. A builder that takes no parameters accepts the two spellings of none
 (§5), a null and an empty scalar, and also an empty map or sequence, `{}` and `[]`; anything with something
 in it is rejected. It parses its own parameters from the config
@@ -229,6 +229,7 @@ trait StageBuilder {
 }
 trait Pipelines {
   def apply[I, E](node: Node, in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
+  def chain[I, E](stages: Node.ISeq[?], in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
 }
 final case class StageSpec[-I, O, +E](out: Type[O], stage: Stage[I, O, E])
 ```
@@ -240,7 +241,8 @@ its stage raising whatever its branches do. So each builder is told what the pip
 util's `Raising[R]` does that for a stage that raises one fixed `R`: it checks `R <:< err` and casts
 next to the check, and its subclass only writes `build`. `cfg` is the node that carries the stage's tag,
 handed over whole; `pipelines` builds the pipelines the stage takes, with the one table of tags the
-pipeline was built with, so the table never reaches a builder on its own.
+pipeline was built with, so the table never reaches a builder on its own. Its `chain` is for a stage whose cfg is
+its pipeline, `@loop [ … ]`: the tag on that sequence is the stage's own, and `apply` would build the stage again.
 
 **`StageSpec` is the builder's result**: the stage it built, plus the witness of that stage's output type.
 It exists because of erasure. A stage assembled from config is abstract — the return type is
@@ -664,3 +666,30 @@ core split in three: core, util and lib.
 - **Tests**: `BuilderTest` is util's, the fixtures `inc`, `show` and the rest core's; util and lib see them through
   `test->test`. core's own tests cannot use util, which would make a cycle of projects. Considered for later: a
   published testkit, as stages has, for builders outside xi.
+
+### Session 9 — 2026-12-25
+
+Builders for the cycles, the operators and the projections of stages-lib, added at the user's ask. The choices below
+are what the code does, proposed and not yet agreed with the user.
+
+- **Tags**: `loop`, `repeat`, `reduce`, `fold`; `and`, `iand`, `or`, `lift`, `safe`, `keep-last-output`,
+  `complete-if-none`, `complete-if-some`, `local-soft-deadline`; `either-left`, `either-right`, `tuple2-left`,
+  `tuple2-right`, `unlift`. The nested projections get top-level builders, as in session 7. Not mirrored: `base`,
+  which holds no finished stages, and `operators.Identity`, a decoration that does nothing and whose tag would be
+  `identity`'s.
+- **A stage whose only parameter is a pipeline takes it as its cfg, a sequence**: `@loop [ @step null, @check null ]`,
+  as session 3 already wrote `@loop []`. One stage is a sequence as well, `@lift [ @step null ]`, a node having one
+  tag. Rejected: a field, `@loop { stage: … }`, more to write for nothing. It took `Pipelines.chain` in core (§7):
+  the sequence carries the stage's own tag, so `Pipelines.apply` on it never ends.
+- **With other parameters it is a map**, the pipeline in `stage`: `@reduce { stage: …, op: … }`, `@fold` alike,
+  `@local-soft-deadline { duration: 30s, stage: … }`; the two branches are `left` and `right`, as for `ior`.
+- **`fold` takes the type of its total from the input**, `(R, I)`, and `op` has to yield an `R`; `reduce` takes it
+  from what `stage` yields.
+- **`safe` raises `Either[Throwable, E]`**, so the pipeline has to allow a `Left` of any `Throwable`, and an error if
+  not. The `E` its own pipeline is allowed is what the outer one allows in a `Right`; under a supertype of `Either`,
+  `Any` say, it is `Any`, since whatever comes in a `Right` fits.
+- **`local-soft-deadline` takes a positive duration**, as `global-soft-deadline` does. Its time starts at the first
+  run, so the open question on the start (§9) is not its.
+- **util gains** `Wrapper` and `Branches`, for the two shapes of cfg above, and `Widen`, which keeps the check of an
+  output type and its cast in one place.
+- **A cycle that never completes is not reported**, `@repeat []` as `@loop []` (session 3).

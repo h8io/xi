@@ -7,7 +7,8 @@ class UtilTest extends BuilderTest {
   private val F = "h8io.xi.util.fixtures"
 
   protected def header: String =
-    s"xi.stages { pass: $F.Pass, pair: $F.Pair, raises-text: $F.RaisesText, first: $F.First }"
+    s"xi.stages { pass: $F.Pass, pair: $F.Pair, raises-text: $F.RaisesText, first: $F.First, text: $F.Text, " +
+      s"both: $F.Both }"
 
   "Parameterless" should "take a null, an empty scalar and an empty container for no parameters" in
     List("null", "\"\"", "{}", "[]").foreach { cfg =>
@@ -44,6 +45,34 @@ class UtilTest extends BuilderTest {
   it should "reject a pipeline that does not" in {
     errors("@raises-text null", Type[Int], Type[Int]) shouldBe
       List("xi.pipeline: the stage raises java.lang.String, which is not a scala.Int" -> "test.psi:5:24")
+  }
+
+  "Wrapper" should "take its cfg, a sequence, for its pipeline" in {
+    run(build("@text [ @inc null, @show null ]", Type[Int]), 1) shouldBe Some("2")
+  }
+
+  it should "reject anything else" in {
+    errors("@text null", Type[Int]) shouldBe List("xi.pipeline: expected a sequence of stages" -> "test.psi:5:17")
+  }
+
+  "Widen" should "give the stage the wider type, and reject a type that is not wider" in {
+    build("@text [ @show null ]", Type[Int]).out shouldBe Type[CharSequence]
+    errors("@text [ @inc null ]", Type[Int]) shouldBe
+      List("xi.pipeline: the text yields scala.Int, which is not a java.lang.CharSequence" -> "test.psi:5:17")
+  }
+
+  "Branches" should "build both pipelines on its input" in {
+    val built = build("@both { left: @inc null, right: @show null }", Type[Int])
+    built.out shouldBe Type[(Int, String)]
+    run(built, 1) shouldBe Some((2, "1"))
+  }
+
+  it should "report the mistakes of both and an unknown field" in {
+    errors("@both { left: @pair null, right: @pair null, middle: 1 }", Type[Int]).map(_._1) shouldBe List(
+      "xi.pipeline.middle: unknown field, expected left or right",
+      "xi.pipeline.left: expects scala.Tuple2[?, ?], not scala.Int",
+      "xi.pipeline.right: expects scala.Tuple2[?, ?], not scala.Int"
+    )
   }
 
   "Fields" should "read a map of the fields it is given" in {

@@ -43,6 +43,19 @@ object Twice extends StageBuilder {
     else XiError.Invalid(cfg, "the stage is not an endo").invalidNec
 }
 
+/** The pipeline written as its cfg, a sequence. */
+object Chain extends StageBuilder {
+  def apply[I, E](
+      cfg: Node.Some,
+      in: Type[I],
+      err: Type[E],
+      pipelines: Pipelines): ValidatedNec[XiError, StageSpec[I, ?, E]] =
+    cfg match {
+      case stages: Node.ISeq[?] => pipelines.chain(stages, in, err)
+      case _ => XiError.Invalid(cfg, "expects a sequence").invalidNec
+    }
+}
+
 /** A stage that passes its input through and may raise `String`s. */
 object Raises extends StageBuilder {
   def apply[I, E](

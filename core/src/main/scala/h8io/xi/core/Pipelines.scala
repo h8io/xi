@@ -11,4 +11,10 @@ import h8io.reflect.Type
   */
 trait Pipelines {
   def apply[I, E](node: Node, in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
+
+  /** Builds the pipeline of the stages in `stages`, whatever its own tag: for a stage whose cfg is the pipeline it
+    * takes, `@loop [ … ]`. There the tag on the sequence is that of the stage, and `apply` would build the stage once
+    * more.
+    */
+  def chain[I, E](stages: Node.ISeq[?], in: Type[I], err: Type[E]): ValidatedNec[XiError, StageSpec[I, ?, E]]
 }
