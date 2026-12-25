@@ -1,6 +1,6 @@
 package h8io.xi.core
 
-import _root_.cats.data.{Validated, ValidatedNec}
+import cats.data.{Validated, ValidatedNec}
 import h8io.cfg.Node
 import h8io.cfg.impl.psi.Psi
 import h8io.reflect.Type

@@ -87,6 +87,13 @@ val core = (project in file("core")).settings(
   libraryDependencies ++= H8IO ++ Cats ++ CfgPsi % Test
 )
 
+// Tests share core's fixtures and util's BuilderTest
+val util = (project in file("util")).settings(name := "xi-util").dependsOn(core % "compile->compile;test->test")
+
+val lib = (project in file("lib"))
+  .settings(name := "xi-lib", libraryDependencies ++= StagesCats)
+  .dependsOn(util % "compile->compile;test->test")
+
 // Spark publishes no Scala 3 build. spark still lists 3.9 in its crossScalaVersions, because `+` runs a task on the
 // root alone wherever the root supports the version, and the root's aggregation would then pull a 2.13-only spark onto
 // a core switched to 3.9. On 3.9 spark is empty instead: no sources, no Spark, nothing published.
@@ -108,12 +115,12 @@ val spark = (project in file("spark"))
     publish / skip := !sparkSupported(scalaVersion.value),
     publishLocal / skip := !sparkSupported(scalaVersion.value)
   )
-  .dependsOn(core)
+  .dependsOn(util)
 
 val root = (project in file("."))
   .enablePlugins(ScoverageSummaryPlugin)
   .settings(name := ProjectName, publish / skip := true, publishLocal / skip := true)
-  .aggregate(core, spark)
+  .aggregate(core, util, lib, spark)
 
 val pages = (project in file("pages"))
   .settings(
@@ -129,5 +136,5 @@ val pages = (project in file("pages"))
     mdocVariables :=
       Map("VERSION" -> (if (isSnapshot.value) previousStableVersion.value else None).getOrElse(version.value))
   )
-  .dependsOn(core, spark)
+  .dependsOn(core, util, lib, spark)
   .enablePlugins(ScalaUnidocPlugin, MdocPlugin)

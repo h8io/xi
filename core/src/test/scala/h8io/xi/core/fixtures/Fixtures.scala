@@ -43,11 +43,15 @@ object Twice extends StageBuilder {
     else XiError.Invalid(cfg, "the stage is not an endo").invalidNec
 }
 
-/** An `Int` stage that raises `String`s. */
-object Raises extends StageBuilder.Raising[String] {
-  protected def build[I](cfg: Node.Some, in: Type[I], pipelines: Pipelines)
-      : ValidatedNec[XiError, StageSpec[I, ?, String]] =
-    StageSpec(in, new Fn[I, I] { protected def f(in: I): I = in }).validNec
+/** A stage that passes its input through and may raise `String`s. */
+object Raises extends StageBuilder {
+  def apply[I, E](
+      cfg: Node.Some,
+      in: Type[I],
+      err: Type[E],
+      pipelines: Pipelines): ValidatedNec[XiError, StageSpec[I, ?, E]] =
+    if (Type[String] <:< err) StageSpec(in, new Fn[I, I] { protected def f(in: I): I = in }).validNec
+    else XiError.ErrorTypeMismatch(cfg, Type[String], err).invalidNec
 }
 
 /** A class without a companion object. */
