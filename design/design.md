@@ -392,14 +392,29 @@ xi {
   guarantee: they read `Node` themselves (§6), so core cannot enforce it. util's `Fields`, given the names a
   builder knows, reports the rest.
 
-Open:
+### The builders of lib (sessions 7 and 9, to go through in the next session)
 
-- **A constant that is not a `String`.** `@const 42` yields `"42"`, a cfg scalar being a string (session 7).
-  A typed one needs a way to write the type, `@const { type: int, value: 42 }` say, which stays free: a map is an
-  error today.
-- **When the time of `@global-soft-deadline` starts.** The stage takes its start when it is created, and xi creates
-  it with the pipeline, before anything runs (§4), so a pipeline built ahead and run later has less of it left. To
-  start it at the first run takes a change in stages, or a stage of xi's own around it.
+The code of PR #200 already does what is under "now"; none of it is agreed with the user yet.
+
+1. **`countdown` of zero or less.** Now: an error. Stages' own factory makes a `DeadEnd` of it, a pipeline that
+   silently yields nothing. Recommended: keep the error.
+2. **`coalesce` of unrelated types**, `Either[Int, String]`. Now: an error; only the wider of two related types is
+   taken. The other way is `Any`, which moves the mistake to a later stage. Recommended: keep the error.
+3. **A constant that is not a `String`.** Now: `@const 42` yields `"42"`, a cfg scalar being a string. A typed one
+   needs a way to write the type, `@const { type: int, value: 42 }` say, which stays free: a map is an error today.
+   Recommended: `String` only, until a pipeline needs more.
+4. **When the time of `@global-soft-deadline` starts.** Now: when the pipeline is built, since the stage takes its
+   start when it is created (§4), so a pipeline built ahead and run later has less of it left. To start it at the
+   first run takes a change in stages, or a stage of xi's own around it.
+5. **The cfg of a stage whose only parameter is a pipeline.** Now: a sequence, `@loop [ … ]`, even for one stage,
+   `@lift [ @step null ]`; with other parameters the pipeline is in the field `stage`. The other way is a field
+   always, `@loop { stage: … }`: uniform, and open to new parameters, but longer. Recommended: keep the sequence.
+6. **The error type of `safe`.** Now: the pipeline around it has to allow `Either[Throwable, _]` or a supertype of
+   it, and its own pipeline is allowed what is allowed in the `Right`. One that allows `String` only, say, cannot
+   have `@safe` at all. Recommended: keep, as it is what the type of the stage says.
+7. **The tags of the projections.** Now: `either-left`, `either-right`, `tuple2-left`, `tuple2-right`, beside
+   `ior-left` and `ior-right`, but `valid` and `invalid` with no prefix. To settle: these names, and whether the
+   last two become `validated-valid` and `validated-invalid`.
 
 ### Other questions
 
